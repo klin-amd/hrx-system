@@ -359,7 +359,7 @@ TEST_P(TextResponseServiceTest, GrowthFailureCannotPublishPartialSuccess) {
   const int32_t tokens[9] = {};
   loom_serve_text_session_append_tokens(
       &session_, IREE_SV("fixture-text"), IREE_ARRAYSIZE(tokens), tokens,
-      &scratch_, &calls_, &completion_scratch_, host_allocator_);
+      nullptr, &scratch_, &calls_, &completion_scratch_, host_allocator_);
   EXPECT_EQ(response_allocator_.allocation_count(), 1u);
   EXPECT_GT(iree_string_builder_size(&session_.response), 0u);
   EXPECT_FALSE(session_.completion.reusable);

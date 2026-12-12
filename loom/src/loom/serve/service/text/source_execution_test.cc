@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <atomic>
+#include <cmath>
 #include <memory>
 
 #include "loom/runtime/execution/workspace.h"
@@ -13,6 +14,7 @@
 #include "loom/runtime/testing/application.h"
 #include "loom/runtime/testing/compiler.h"
 #include "loom/runtime/testing/device.h"
+#include "loom/serve/service/text/logprobs.h"
 #include "loom/serve/service/text/service_test_fixture.h"
 
 namespace {
@@ -548,6 +550,90 @@ TEST_F(RegisteredSourceTextServiceTest, InvalidLaterPublicationCommitsNoRows) {
                 "row 0 published 2 outputs with credit 1"),
             std::string::npos);
   IREE_EXPECT_STATUS_IS(IREE_STATUS_DATA_LOSS, status);
+  EXPECT_EQ(results[0].output_count, 17u);
+  EXPECT_EQ(results[1].output_count, 23u);
+  for (const auto& span : spans) {
+    EXPECT_EQ(loom_serve_text_row_position(
+                  loom_serve_text_model_row(model_, span.row_index)),
+              0u);
+  }
+}
+
+TEST_F(RegisteredSourceTextServiceTest, LogitsRowsFollowSelectedTokens) {
+  auto options = ModelOptions();
+  IREE_ASSERT_OK(loom_serve_text_model_allocate(
+      device_, storage_owner_, &options, host_allocator_, &model_));
+  const int32_t inputs[] = {Oracle::Id('a'), Oracle::Id('b')};
+  const loom_serve_text_span_t spans[] = {
+      {3, 1, inputs, LOOM_SERVICE_TEXT_SPAN_FLAG_SELECT},
+      {0, 2, inputs, LOOM_SERVICE_TEXT_SPAN_FLAG_SELECT},
+  };
+  loom_runtime_execution_frontier_t ready;
+  IREE_ASSERT_OK(loom_serve_text_model_submit_epoch(model_, 2, spans, nullptr,
+                                                    nullptr, nullptr, &ready));
+  for (size_t i = 0; i < IREE_ARRAYSIZE(ready.semaphores); ++i) {
+    IREE_ASSERT_OK(
+        loom_runtime_workspace_wait(loom_runtime_pool_workspace(storage_owner_),
+                                    ready.semaphores[i], ready.values[i]));
+  }
+  loom_serve_text_result_t results[2];
+  loom_serve_text_logprob_t logprobs[2];
+  memset(logprobs, 0xff, sizeof(logprobs));
+  IREE_ASSERT_OK(loom_serve_text_model_complete_epoch_with_logprobs(
+      model_, results, logprobs));
+  // The fixture reports logit 2 for the selected token, 1 for its successor
+  // in the four-entry vocabulary, and 0 for the other two.
+  const double normalizer = std::log(std::exp(2.0) + std::exp(1.0) + 2.0);
+  for (size_t i = 0; i < IREE_ARRAYSIZE(spans); ++i) {
+    SCOPED_TRACE(i);
+    ASSERT_EQ(results[i].output_count, 1u);
+    const int32_t token = results[i].tokens[0];
+    EXPECT_NEAR(logprobs[i].logprob, 2.0 - normalizer, 1e-6);
+    ASSERT_EQ(logprobs[i].count, 4u);
+    EXPECT_EQ(logprobs[i].top_tokens[0], token);
+    EXPECT_NEAR(logprobs[i].top_logprobs[0], 2.0 - normalizer, 1e-6);
+    EXPECT_EQ(logprobs[i].top_tokens[1], (token + 1) % 4);
+    EXPECT_NEAR(logprobs[i].top_logprobs[1], 1.0 - normalizer, 1e-6);
+    EXPECT_LT(logprobs[i].top_tokens[2], logprobs[i].top_tokens[3]);
+    EXPECT_NEAR(logprobs[i].top_logprobs[2], -normalizer, 1e-6);
+    EXPECT_NEAR(logprobs[i].top_logprobs[3], -normalizer, 1e-6);
+  }
+}
+
+TEST_F(RegisteredSourceTextServiceTest, InvalidLogitsRecordCommitsNoRows) {
+  const auto control =
+      iree::testing::MakeTempFilePath("invalid_text_logits", ".loom");
+  ASSERT_NO_FATAL_FAILURE(
+      EditNativeProvider(directory_ + "/control.loom", control,
+                         "%vocabulary = scalar.constant 4 : i64",
+                         "%vocabulary = scalar.constant 5 : i64"));
+  auto options = ModelOptions();
+  options.sources.control = iree_make_cstring_view(control.c_str());
+  IREE_ASSERT_OK(loom_serve_text_model_allocate(
+      device_, storage_owner_, &options, host_allocator_, &model_));
+  const int32_t inputs[] = {Oracle::Id('a'), Oracle::Id('b')};
+  const loom_serve_text_span_t spans[] = {
+      {3, 1, inputs, LOOM_SERVICE_TEXT_SPAN_FLAG_SELECT},
+      {0, 2, inputs, LOOM_SERVICE_TEXT_SPAN_FLAG_SELECT},
+  };
+  loom_runtime_execution_frontier_t ready;
+  IREE_ASSERT_OK(loom_serve_text_model_submit_epoch(model_, 2, spans, nullptr,
+                                                    nullptr, nullptr, &ready));
+  for (size_t i = 0; i < IREE_ARRAYSIZE(ready.semaphores); ++i) {
+    IREE_ASSERT_OK(
+        loom_runtime_workspace_wait(loom_runtime_pool_workspace(storage_owner_),
+                                    ready.semaphores[i], ready.values[i]));
+  }
+  loom_serve_text_result_t results[] = {{.output_count = 17},
+                                        {.output_count = 23}};
+  loom_serve_text_logprob_t logprobs[2];
+  // The last span's five-entry row reaches past the two four-entry rows.
+  iree_status_t status = loom_serve_text_model_complete_epoch_with_logprobs(
+      model_, results, logprobs);
+  EXPECT_NE(iree::Status::ToString(status).find(
+                "source logits row 1 exceeds its 32 byte storage"),
+            std::string::npos);
+  IREE_EXPECT_STATUS_IS(IREE_STATUS_INVALID_ARGUMENT, status);
   EXPECT_EQ(results[0].output_count, 17u);
   EXPECT_EQ(results[1].output_count, 23u);
   for (const auto& span : spans) {

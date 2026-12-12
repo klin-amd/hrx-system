@@ -63,6 +63,7 @@ def main():
                 args.server.absolute(),
                 staged,
                 complete([0], bias=2 + selection.config["fixture.bias_delta"]),
+                logprobs=selection.config["llm.logprobs"],
             )
 
         missing = root / "missing"

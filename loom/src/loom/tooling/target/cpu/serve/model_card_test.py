@@ -7,6 +7,7 @@
 """Checks a built model card through the native server and weighted execution."""
 
 import json
+import math
 import struct
 import sys
 import tempfile
@@ -87,7 +88,7 @@ def check_image(address, model):
     assert state["parameters"]["image"]["active"], state
 
 
-def check_text(address, model_name, expected):
+def check_text(address, model_name, expected, logprobs=None):
     try:
         response = control(
             address,
@@ -100,6 +101,7 @@ def check_text(address, model_name, expected):
                     "model": model_name,
                     "messages": [{"role": "user", "content": "a"}],
                     "max_tokens": 4,
+                    **({} if logprobs is None else {"logprobs": True}),
                 }
             ),
         )
@@ -110,9 +112,20 @@ def check_text(address, model_name, expected):
     assert response["choices"][0]["message"]["content"] == expected, response
     assert response["usage"]["prompt_tokens"] == 1, response
     assert response["usage"]["completion_tokens"] == 4, response
+    # Only a card declaring llm.logprobs has the role behind the response.
+    published = response["choices"][0]["logprobs"]
+    if logprobs:
+        items = published["content"]
+        assert "".join(item["token"] for item in items) == expected, response
+        # The fixture source reports logits 2, 1, 0 and 0.
+        selected = 2 - math.log(math.exp(2) + math.exp(1) + 2)
+        for item in items:
+            assert math.isclose(item["logprob"], selected, abs_tol=1e-5), response
+    else:
+        assert published is None, response
 
 
-def _check_models(server, checks, environment):
+def _check_models(server, checks, environment, logprobs):
     server = str(Path(server).absolute())
     models = []
     for model, expected, image in checks:
@@ -150,22 +163,29 @@ def _check_models(server, checks, environment):
             assert bound_address is not None, log.read_text()
             address = urlsplit("http://" + bound_address)
             for _, model_name, expected, image in models:
-                check_text(address, model_name, expected)
+                check_text(address, model_name, expected, logprobs)
                 if image:
                     check_image(address, model_name)
         assert process.returncode == 0, log.read_text()
 
 
-def check_models(server, checks, environment=None):
+def check_models(server, checks, environment=None, logprobs=None):
     _check_models(
         server,
         tuple((model, expected, False) for model, expected in checks),
         environment,
+        logprobs,
     )
 
 
 def check_model(
-    server, model, expected, *provider_encodings, environment=None, image=False
+    server,
+    model,
+    expected,
+    *provider_encodings,
+    environment=None,
+    image=False,
+    logprobs=None,
 ):
     model_path = Path(model).absolute()
     for binding in provider_encodings:
@@ -173,7 +193,7 @@ def check_model(
         assert encoding in ("text", "bc"), binding
         with (model_path.parent / relative).open("rb") as stream:
             assert (stream.read(4) == b"LOOM") == (encoding == "bc"), binding
-    _check_models(server, ((model_path, expected, image),), environment)
+    _check_models(server, ((model_path, expected, image),), environment, logprobs)
 
 
 if __name__ == "__main__":

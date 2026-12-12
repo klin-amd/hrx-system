@@ -335,6 +335,19 @@ remains pending output rather than becoming retained input, and suppresses
 further speculative advancement owned by that first span. These boundaries
 limit acceptance; they do not choose or filter the proposed token IDs.
 
+Packages that advertise `llm.logprobs: true` export `logits_epoch`. After a
+successful ordinary `publish_epoch` the model calls
+`logits_epoch(control_state, plan, count, outputs, records)`, clears and then
+validates one `{byte_offset, element_count}` little-endian i64 record for each
+first-plan span against the returned buffer, and reduces each recorded f32 row
+to a `loom_serve_text_logprob_t`: the selected token's natural-log probability
+and the 20 most likely tokens. Verification epochs, isolated steps, and spans
+that selected other than one token publish none. Native callers receive them
+from `loom_serve_text_model_complete_epoch_with_logprobs`; a null destination
+skips the role entirely. The session stages one encoded chat item per
+committed token while every token so far had a distribution, and hands the
+staged items to the consumer with the next accepted output delta.
+
 Source and target binding tables each name metadata at ordinal zero and the
 input packet at ordinal one. Independent offsets allow compact source bytes to
 populate sparse destination storage. Capacity describes available storage, not

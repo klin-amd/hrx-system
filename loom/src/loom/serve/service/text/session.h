@@ -11,6 +11,7 @@
 #include "iree/vm/buffer.h"
 #include "loom/serve/service/text/chat.h"
 #include "loom/serve/service/text/consumer.h"
+#include "loom/serve/service/text/logprobs.h"
 #include "loom/serve/service/text/media_projector.h"
 #include "loom/serve/service/text/model.h"
 #include "loom/serve/service/text/prefix_cache.h"
@@ -76,6 +77,9 @@ typedef struct loom_serve_text_session_t {
   iree_tokenizer_decode_state_t* decoder;
   // Accumulated decoded response, preserving the original model text.
   iree_string_builder_t response;
+  // Comma-separated chat logprobs content items of committed tokens awaiting
+  // their publication; storage is reused between requests.
+  iree_string_builder_t logprobs;
   // Active request and its input/output receipt. A null consumer means idle.
   struct {
     // Input lifetime and output delivery, consumed after request borrowers.
@@ -108,6 +112,14 @@ typedef struct loom_serve_text_session_t {
     iree_host_size_t retained_count;
     // Selected output tokens, including EOS.
     iree_host_size_t output_count;
+    // Token log probability reporting requested by a chat.
+    struct {
+      // Borrowed model tokenizer spelling each reported token.
+      const iree_tokenizer_t* tokenizer;
+      // Every committed token so far carried a published distribution. A token
+      // without one ends reporting for the rest of the response.
+      bool available;
+    } logprobs;
     // Terminal reason: stop, length, tool_calls, or error. NULL until
     // translation establishes a terminal result.
     const char* finish_reason;
@@ -216,11 +228,14 @@ void loom_serve_text_session_release_request(
 // VM wrappers and may be reset after return. Translation failures invalidate
 // the continuation and stage a terminal consumer error. Failure to encode that
 // error is recorded for owner cancellation. No transport send or receipt
-// release occurs on this CPU loan.
+// release occurs on this CPU loan. logprob is the published distribution of a
+// single selected token, or null when the source published none; several
+// tokens never carry one.
 void loom_serve_text_session_append_tokens(
     loom_serve_text_session_t* session, iree_string_view_t model_name,
     iree_host_size_t count, const int32_t* tokens,
-    iree_string_builder_t* scratch, loom_serve_text_tool_calls_t* tool_calls,
+    const loom_serve_text_logprob_t* logprob, iree_string_builder_t* scratch,
+    loom_serve_text_tool_calls_t* tool_calls,
     loom_serve_text_chat_scratch_t* completion_scratch,
     iree_allocator_t scratch_allocator);
 

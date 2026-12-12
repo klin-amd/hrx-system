@@ -259,6 +259,18 @@ func.def public @text_publish_epoch_v2(%control_state: buffer, %plan: buffer, %m
   func.return
 }
 
+func.decl @logits_epoch(%control_state: buffer, %plan: buffer, %count: i32, %ordinary: buffer, %records: buffer) -> (buffer)
+
+func.def public @text_logits_epoch(%control_state: buffer, %plan: buffer, %count: i32, %ordinary: buffer, %records: buffer) -> (buffer) {
+  %result_0 = func.call @logits_epoch(%control_state, %plan, %count, %ordinary, %records) : (buffer, buffer, i32, buffer, buffer) -> (buffer)
+  func.return %result_0 : buffer
+}
+
+func.def public @text_logits_epoch_v2(%control_state: buffer, %plan: buffer, %count: i32, %ordinary: buffer, %records: buffer) -> (buffer) {
+  %result_0 = func.call @logits_epoch(%control_state, %plan, %count, %ordinary, %records) : (buffer, buffer, i32, buffer, buffer) -> (buffer)
+  func.return %result_0 : buffer
+}
+
 func.decl @step(%state: buffer, %initialize: i32, %source_position: i32, %input_count: i32, %residual: ptr<@HalBuffer>, %control: ptr<@HalBuffer>, %recurrent: ptr<@HalBuffer>, %attention: ptr<@HalBuffer>, %tokens: ptr<@HalBuffer>, %progress: ptr<@HalBuffer>) -> (i64, i32)
 
 func.def public @text_step(%state: buffer, %initialize: i32, %source_position: i32, %input_count: i32, %residual: ptr<@HalBuffer>, %control: ptr<@HalBuffer>, %recurrent: ptr<@HalBuffer>, %attention: ptr<@HalBuffer>, %tokens: ptr<@HalBuffer>, %progress: ptr<@HalBuffer>) -> (i64, i32) {

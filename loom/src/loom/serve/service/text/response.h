@@ -60,6 +60,9 @@ typedef struct loom_serve_text_response_t {
   } usage;
   // Completed work and request-observed model intervals.
   loom_serve_text_timings_t timings;
+  // Comma-separated chat logprobs content items of the tokens committed since
+  // the previous publication; empty when none are reported.
+  iree_string_view_t logprobs;
 } loom_serve_text_response_t;
 
 // Appends the shared identity prefix of one JSON response object.

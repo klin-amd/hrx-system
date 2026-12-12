@@ -256,6 +256,60 @@ TEST_F(SourceChatPolicyTest, NullableRequestFieldsStillRejectDuplicates) {
   }
 }
 
+TEST_F(SourceChatPolicyTest, LogprobOptionsSelectReportedAlternatives) {
+  const auto* policy = loom_serve_test_text_policy_chat(policy_owner_);
+  const std::string prefix =
+      R"({"model":"fixture-text","messages":[{"role":"user","content":"a"}],)";
+  const struct {
+    // Optional logprob members following the required request fields.
+    const char* fields;
+    // Whether the response reports token log probabilities.
+    bool expected_logprobs;
+    // Alternatives reported with each token.
+    uint32_t expected_top_logprobs;
+  } cases[] = {
+      {R"("logprobs":null)", false, 0},
+      {R"("logprobs":false)", false, 0},
+      {R"("logprobs":false,"top_logprobs":0)", false, 0},
+      {R"("top_logprobs":null)", false, 0},
+      {R"("logprobs":true)", true, 0},
+      {R"("logprobs":true,"top_logprobs":null)", true, 0},
+      {R"("top_logprobs":20,"logprobs":true)", true, 20},
+  };
+  for (const auto& entry : cases) {
+    SCOPED_TRACE(entry.fields);
+    const std::string body = prefix + entry.fields + "}";
+    loom_serve_text_chat_t chat = {};
+    IREE_ASSERT_OK(loom_serve_text_chat_initialize(
+        policy, policy->name, iree_make_cstring_view(body.c_str()), 1, 32,
+        host_allocator_, &chat));
+    EXPECT_EQ(
+        iree_any_bit_set(chat.flags, LOOM_SERVE_TEXT_REQUEST_FLAG_LOGPROBS),
+        entry.expected_logprobs);
+    EXPECT_EQ(chat.top_logprobs, entry.expected_top_logprobs);
+    loom_serve_text_chat_deinitialize(&chat);
+  }
+  for (const char* fields : {
+           R"("top_logprobs":1)",
+           R"("logprobs":false,"top_logprobs":1)",
+           R"("logprobs":true,"top_logprobs":21)",
+           R"("logprobs":true,"top_logprobs":-1)",
+           R"("logprobs":true,"top_logprobs":1.5)",
+           R"("logprobs":true,"top_logprobs":"1")",
+           R"("logprobs":1)",
+           R"("logprobs":null,"logprobs":true)",
+       }) {
+    SCOPED_TRACE(fields);
+    const std::string body = prefix + fields + "}";
+    loom_serve_text_chat_t chat = {};
+    IREE_EXPECT_STATUS_IS(
+        IREE_STATUS_INVALID_ARGUMENT,
+        loom_serve_text_chat_initialize(policy, policy->name,
+                                        iree_make_cstring_view(body.c_str()), 1,
+                                        32, host_allocator_, &chat));
+  }
+}
+
 TEST_F(SourceChatPolicyTest, RawCompletionPreservesExactPromptAndOptions) {
   const auto* policy = loom_serve_test_text_policy_chat(policy_owner_);
   constexpr char body[] =

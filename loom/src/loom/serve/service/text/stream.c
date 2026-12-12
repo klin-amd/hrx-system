@@ -142,6 +142,8 @@ static iree_status_t loom_serve_text_stream_complete(
       .calls = &stream->calls,
       .finish_reason = finish_reason};
   stream->result.response.model_name = model_name;
+  // Log probability items borrow session storage that the next request reuses.
+  stream->result.response.logprobs = iree_string_view_empty();
   stream->staging.complete = true;
   return iree_ok_status();
 }

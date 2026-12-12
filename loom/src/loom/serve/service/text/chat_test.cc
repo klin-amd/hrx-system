@@ -140,6 +140,44 @@ TEST_F(ChatResponseTest, StreamingWithoutUsageOmitsTheField) {
       "\n\n");
 }
 
+TEST_F(ChatResponseTest, RequestedLogprobsWrapThePublishedItems) {
+  response_.flags = LOOM_SERVE_TEXT_REQUEST_FLAG_LOGPROBS;
+  response_.logprobs = IREE_SV(R"({"token":"a"},{"token":"b"})");
+  IREE_ASSERT_OK(loom_serve_text_chat_response(
+      &response_, IREE_SV("ab"), iree_string_view_empty(), nullptr,
+      IREE_SV("stop"), &output_));
+  EXPECT_NE(
+      Output().find(
+          R"("finish_reason":"stop","logprobs":{"content":[{"token":"a"},{"token":"b"}]}}],"usage":)"),
+      std::string::npos);
+  iree_string_builder_reset(&output_);
+  response_.flags |= LOOM_SERVE_TEXT_REQUEST_FLAG_STREAM;
+  IREE_ASSERT_OK(
+      loom_serve_text_chat_event(&response_, IREE_SV(R"({"content":"ab"})"),
+                                 iree_string_view_empty(), &output_));
+  EXPECT_NE(
+      Output().find(
+          R"("finish_reason":null,"logprobs":{"content":[{"token":"a"},{"token":"b"}]}}]})"),
+      std::string::npos);
+}
+
+TEST_F(ChatResponseTest, LogprobsAreNullWithoutItemsOrWithoutTheRequest) {
+  response_.flags = LOOM_SERVE_TEXT_REQUEST_FLAG_LOGPROBS;
+  IREE_ASSERT_OK(loom_serve_text_chat_response(
+      &response_, IREE_SV("a"), iree_string_view_empty(), nullptr,
+      IREE_SV("stop"), &output_));
+  EXPECT_NE(Output().find(R"("finish_reason":"stop","logprobs":null}])"),
+            std::string::npos);
+  iree_string_builder_reset(&output_);
+  response_.flags = 0;
+  response_.logprobs = IREE_SV(R"({"token":"a"})");
+  IREE_ASSERT_OK(loom_serve_text_chat_response(
+      &response_, IREE_SV("a"), iree_string_view_empty(), nullptr,
+      IREE_SV("stop"), &output_));
+  EXPECT_NE(Output().find(R"("finish_reason":"stop","logprobs":null}])"),
+            std::string::npos);
+}
+
 TEST_F(ChatResponseTest, UnixSecondsAreNotScaledOrNarrowed) {
   for (int64_t timestamp :
        {INT64_C(0), INT64_C(2147483648), INT64_C(4294967297)}) {

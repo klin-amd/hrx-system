@@ -29,8 +29,13 @@ enum loom_serve_text_request_flag_bits_e {
   LOOM_SERVE_TEXT_REQUEST_FLAG_EXPLICIT_MAX_TOKENS = 1u << 2,
   // Continue a raw completion after a selected EOS until its output limit.
   LOOM_SERVE_TEXT_REQUEST_FLAG_IGNORE_EOS = 1u << 3,
+  // Report token log probabilities when the source publishes distributions.
+  LOOM_SERVE_TEXT_REQUEST_FLAG_LOGPROBS = 1u << 4,
 };
 typedef uint32_t loom_serve_text_request_flags_t;
+
+// Largest alternative count accepted by the chat top_logprobs option.
+#define LOOM_SERVE_TEXT_TOP_LOGPROBS_CAPACITY 20
 
 #ifdef __cplusplus
 }  // extern "C"

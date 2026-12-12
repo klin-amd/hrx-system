@@ -754,6 +754,57 @@ func.def public @publish_epoch(%control_state: buffer, %plan: buffer, %media_pla
   func.return
 }
 
+// Reports a synthetic distribution behind every selected token: one f32 logit
+// per vocabulary entry, 2.0 for the selected token, 1.0 for its successor, and
+// 0.0 elsewhere. Spans without a selection keep the host-cleared empty record.
+func.def public @logits_epoch(%control_state: buffer, %plan: buffer, %count: i32, %ordinary: buffer, %records: buffer) -> (buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c0_i32 = scalar.constant 0 : i32
+  %c1_i32 = scalar.constant 1 : i32
+  %c4_i32 = scalar.constant 4 : i32
+  %vocabulary = scalar.constant 4 : i64
+  %row_bytes = scalar.constant 16 : i64
+  %selected_logit = scalar.constant 2.0 : f32
+  %next_logit = scalar.constant 1.0 : f32
+  %bounded_count = scalar.assume %count [range(%count, 1, 2147483647)] : i32
+  %length = index.cast %bounded_count : i32 to index
+  %count64 = scalar.extui %bounded_count : i32 to i64
+  %bytes64 = scalar.muli %count64, %row_bytes : i64
+  %bounded_bytes = scalar.assume %bytes64 [range(%bytes64, 16, 34359738352)] : i64
+  %bytes = index.cast %bounded_bytes : i64 to offset
+  %plan_extent = func.call @plan_capacity(%plan) : (buffer) -> (index)
+  %requests = buffer.view %plan[%origin] : buffer -> view<[%plan_extent]x9xi32>
+  %outputs = buffer.view %ordinary[%origin] : buffer -> view<[%length]xi32>
+  %published = buffer.view %records[%origin] : buffer -> view<[%length]x2xi64>
+  %storage = buffer.alloca<private> align(8) %bytes : buffer
+  buffer.fill %c0_i32, %storage[%origin], %bytes : i32
+  %rows = buffer.view %storage[%origin] : buffer -> view<[%length]x4xf32>
+  scf.for %i = [%c0 to %length step %c1] {
+    %request = index.assume %i [lt(%i, %plan_extent)] : index
+    %flags = view.load %requests[%request, 6] : view<[%plan_extent]x9xi32> -> i32
+    %bits = scalar.andi %flags, %c1_i32 : i32
+    %selected = scalar.cmpi ne, %bits, %c0_i32 : i32
+    scf.if %selected {
+      %token = view.load %outputs[%i] : view<[%length]xi32> -> i32
+      %bounded_token = scalar.assume %token [range(%token, 0, 3)] : i32
+      %successor = scalar.addi %bounded_token, %c1_i32 : i32
+      %wrapped = scalar.remui %successor, %c4_i32 : i32
+      %bounded_next = scalar.assume %wrapped [range(%wrapped, 0, 3)] : i32
+      %column = index.cast %bounded_token : i32 to index
+      %next_column = index.cast %bounded_next : i32 to index
+      view.store %selected_logit, %rows[%i, %column] : f32, view<[%length]x4xf32>
+      view.store %next_logit, %rows[%i, %next_column] : f32, view<[%length]x4xf32>
+      %span = index.cast %i : index to i64
+      %offset = scalar.muli %span, %row_bytes : i64
+      view.store %offset, %published[%i, 0] : i64, view<[%length]x2xi64>
+      view.store %vocabulary, %published[%i, 1] : i64, view<[%length]x2xi64>
+    }
+  }
+  func.return %storage : buffer
+}
+
 func.def public @step(%state: buffer, %initialize: i32, %source_position: i32, %input_count: i32, %residual: ptr<@HalBuffer>, %control: ptr<@HalBuffer>, %recurrent: ptr<@HalBuffer>, %attention: ptr<@HalBuffer>, %tokens: ptr<@HalBuffer>, %progress: ptr<@HalBuffer>) -> (i64, i32) {
   %c0 = scalar.constant 0 : i32
   %c2 = scalar.constant 2 : i32
