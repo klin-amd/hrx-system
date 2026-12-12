@@ -17,6 +17,26 @@ static inline void loom_serve_media_digest_compute(
   loom_sha256_compute(data, out_digest);
 }
 
+// Derives the identity of one member of a multi-part payload from the payload
+// digest and the member ordinal.
+static inline void loom_serve_media_digest_derive(
+    const loom_serve_media_digest_t* payload, uint32_t ordinal,
+    loom_serve_media_digest_t* out_digest) {
+  const uint8_t ordinal_bytes[4] = {
+      (uint8_t)ordinal,
+      (uint8_t)(ordinal >> 8),
+      (uint8_t)(ordinal >> 16),
+      (uint8_t)(ordinal >> 24),
+  };
+  loom_sha256_state_t state;
+  loom_sha256_initialize(&state);
+  loom_sha256_update(&state, iree_make_const_byte_span(payload->bytes,
+                                                       sizeof(payload->bytes)));
+  loom_sha256_update(&state, iree_make_const_byte_span(ordinal_bytes,
+                                                       sizeof(ordinal_bytes)));
+  loom_sha256_finalize(&state, out_digest);
+}
+
 static inline bool loom_serve_media_digest_equal(
     const loom_serve_media_digest_t* lhs,
     const loom_serve_media_digest_t* rhs) {

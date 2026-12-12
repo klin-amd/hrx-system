@@ -15,12 +15,17 @@ extern "C" {
 
 // One immutable compressed image and its independently owned inspection result.
 // A provider writes encoded geometry, pixel format, orientation, and status.
+// A container provider also writes the frame count and rate of its payload.
 // The facade subsequently establishes bounds, display geometry, and identity.
 typedef struct loom_serve_media_image_inspection_t {
   // Compressed bytes borrowed through inspection.
   iree_const_byte_span_t data;
   // Inspected geometry; identity fields remain zero until facade validation.
   loom_serve_media_image_info_t info;
+  // Display-order frame count of a container payload; zero for a still image.
+  uint32_t frame_count;
+  // Constant frame rate of a container payload in frames per second.
+  double frame_rate;
   // Result owned by the caller and consumed exactly once.
   iree_status_t status;
 } loom_serve_media_image_inspection_t;
@@ -28,7 +33,9 @@ typedef struct loom_serve_media_image_inspection_t {
 // One inspected immutable image and caller-owned decode destination.
 // The facade establishes identity and geometry while owning the compressed
 // bytes, then checks the exact destination extent before dispatch. A failing
-// item does not prevent other items from decoding.
+// item does not prevent other items from decoding. Items of a container
+// provider that borrow the same compressed bytes are frames of one payload;
+// the provider may decode that payload once, and then they fail together.
 typedef struct loom_serve_media_image_decoding_t {
   // Compressed bytes borrowed through decode.
   iree_const_byte_span_t data;
@@ -49,7 +56,7 @@ typedef struct loom_serve_media_image_decoding_t {
 typedef struct loom_serve_media_image_codec_t {
   // Stable format identity shared by inspection and realization.
   loom_serve_media_image_format_t format;
-  // Canonical advertised MIME type.
+  // Canonical advertised MIME type; image/... for a still format.
   iree_string_view_t mime_type;
   // Inspects every item without realizing a pixel plane.
   void (*inspect)(iree_host_size_t count,
@@ -60,8 +67,9 @@ typedef struct loom_serve_media_image_codec_t {
 } loom_serve_media_image_codec_t;
 
 // Returns the immutable, build-selected provider table. An empty table means
-// image input is unavailable. Table storage has process lifetime; there is no
-// mutable global registration or per-request registry allocation.
+// image input is unavailable. Container providers share the table. Table
+// storage has process lifetime; there is no mutable global registration or
+// per-request registry allocation.
 iree_host_size_t loom_serve_media_image_codecs(
     const loom_serve_media_image_codec_t* const** out_codecs);
 

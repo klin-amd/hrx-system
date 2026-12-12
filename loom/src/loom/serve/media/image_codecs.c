@@ -21,6 +21,9 @@ extern const loom_serve_media_image_codec_t loom_serve_media_image_codec_gif;
 #if LOOM_SERVE_IMAGE_CODEC_WEBP
 extern const loom_serve_media_image_codec_t loom_serve_media_image_codec_webp;
 #endif
+#if LOOM_SERVE_VIDEO_CODEC_H264
+extern const loom_serve_media_image_codec_t loom_serve_media_image_codec_mp4;
+#endif
 
 static const loom_serve_media_image_codec_t* const codecs[] = {
 #if LOOM_SERVE_IMAGE_INPUT
@@ -37,6 +40,9 @@ static const loom_serve_media_image_codec_t* const codecs[] = {
 #endif
 #if LOOM_SERVE_IMAGE_CODEC_WEBP
     &loom_serve_media_image_codec_webp,
+#endif
+#if LOOM_SERVE_VIDEO_CODEC_H264
+    &loom_serve_media_image_codec_mp4,
 #endif
     NULL,
 };
