@@ -31,6 +31,7 @@ EXECUTION_SUBSTRATES = target_presets.EXECUTION_SUBSTRATES
 IMPORTERS = tuple(IMPORT_DEFINES.values())
 IMAGE_CODECS = ("png", "jpeg", "gif", "webp")
 AUDIO_CODECS = ("wav", "mp3", "flac")
+VIDEO_CODECS = ("h264",)
 
 NATIVE_ARCH_FLAG = "--//loom/config/arch:enable"
 NATIVE_AMDGPU_TARGETS_FLAG = "--//loom/config/arch/amdgpu:targets"
@@ -40,6 +41,7 @@ NATIVE_IMPORT_FLAG = "--//loom/config/import:enable"
 NATIVE_IMAGE_INPUT_FLAG = "--//loom/config/serve:image_input"
 NATIVE_IMAGE_CODECS_FLAG = "--//loom/config/serve:image_codecs"
 NATIVE_AUDIO_CODECS_FLAG = "--//loom/config/serve:audio_codecs"
+NATIVE_VIDEO_CODECS_FLAG = "--//loom/config/serve:video_codecs"
 
 _NAME = "loom"
 
@@ -137,6 +139,15 @@ class State:
             set(AUDIO_CODECS),
         )
     )
+    # Container video provider selection; JPEG frame sequences need none.
+    video_codecs: SetSelection = field(
+        default_factory=lambda: SetSelection(
+            VIDEO_CODECS,
+            "LOOM_SERVE_VIDEO_CODECS",
+            NATIVE_VIDEO_CODECS_FLAG,
+            "video codec",
+        )
+    )
     # Presets selected before fallback replacement and transitive expansion.
     enabled_presets: set[str] = field(default_factory=lambda: {"default"})
     explicit_presets: set[str] = field(default_factory=set)  # User-named presets.
@@ -171,6 +182,7 @@ _MEMBER_DEFINES = {
 _LIST_DEFINES = {
     "LOOM_SERVE_IMAGE_CODECS": "image_codecs",
     "LOOM_SERVE_AUDIO_CODECS": "audio_codecs",
+    "LOOM_SERVE_VIDEO_CODECS": "video_codecs",
 }
 
 _NATIVE_SELECTIONS = {
@@ -180,6 +192,7 @@ _NATIVE_SELECTIONS = {
     NATIVE_IMPORT_FLAG: "importers",
     NATIVE_IMAGE_CODECS_FLAG: "image_codecs",
     NATIVE_AUDIO_CODECS_FLAG: "audio_codecs",
+    NATIVE_VIDEO_CODECS_FLAG: "video_codecs",
 }
 
 
@@ -320,6 +333,10 @@ def _sections(request: ConfigRequest) -> tuple[BazelrcSection, ...]:
                     _ordered(state.image_codecs.values, IMAGE_CODECS),
                 ),
                 _list_line(
+                    NATIVE_VIDEO_CODECS_FLAG,
+                    _ordered(state.video_codecs.values, VIDEO_CODECS),
+                ),
+                _list_line(
                     NATIVE_ARCH_FLAG,
                     _ordered(state.architectures.values, ARCHITECTURES),
                 ),
@@ -358,6 +375,7 @@ _DEFINE_NAMES = (
     "LOOM_SERVE_IMAGE_INPUT",
     "LOOM_SERVE_IMAGE_CODECS",
     "LOOM_SERVE_AUDIO_CODECS",
+    "LOOM_SERVE_VIDEO_CODECS",
 )
 _NATIVE_FLAGS = (
     *_NATIVE_SELECTIONS,
