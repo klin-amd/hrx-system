@@ -87,11 +87,16 @@ static iree_status_t loom_serve_text_chat_text_content(
       field->value, loom_serve_text_chat_text_part, output);
 }
 
-// Request-wide metadata for client-selected JPEG frames. The timestamp table
-// is built once, then shared by every video content part as in media_io_kwargs.
+// Request-wide metadata for video content parts. The timestamp table of
+// client-selected JPEG frames is built once, then shared by every video
+// content part as in media_io_kwargs.
 typedef struct loom_serve_text_chat_video_options_t {
-  // Source frame rate used to turn frame indices into seconds.
+  // Source frame rate turning the frame indices of a JPEG sequence into
+  // seconds, or the rate at which an MP4 clip is sampled.
   double fps;
+  // Whether the request supplied fps. Without it an MP4 clip is sampled at the
+  // rate the model declares.
+  bool has_fps;
   // Number of source frames, or zero when the client omitted it.
   uint64_t total_num_frames;
   // Per-clip transport bound; zero means all supplied frames were requested.
@@ -160,11 +165,13 @@ static iree_status_t loom_serve_text_chat_video_options_read(
        LOOM_SERVE_TEXT_CHAT_BOOL | LOOM_SERVE_TEXT_CHAT_NULL}};
   IREE_RETURN_IF_ERROR(loom_serve_text_chat_request_fields(
       modalities[0].value, IREE_ARRAYSIZE(fields), fields));
-  if (fields[0].value.data &&
-      (!iree_string_view_atod(fields[0].value, &options->fps) ||
-       !isfinite(options->fps) || options->fps <= 0.0)) {
-    return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
-                            "video fps must be positive and finite");
+  if (fields[0].value.data) {
+    if (!iree_string_view_atod(fields[0].value, &options->fps) ||
+        !isfinite(options->fps) || options->fps <= 0.0) {
+      return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                              "video fps must be positive and finite");
+    }
+    options->has_fps = true;
   }
   if (fields[1].value.data) {
     loom_serve_text_chat_video_indices_t indices = {
@@ -293,13 +300,10 @@ static iree_status_t loom_serve_text_chat_media_detail(
   return iree_ok_status();
 }
 
-// Inspect one input and publish its established facts to both the native
-// request and the message-local source frame table. Pixels remain deferred.
-static iree_status_t loom_serve_text_chat_inspect_image(
-    loom_serve_text_chat_content_t* content, iree_host_size_t content_ordinal,
-    loom_serve_text_chat_content_kind_t kind,
-    loom_serve_media_image_source_t source,
-    loom_serve_text_chat_image_detail_t detail, double timestamp) {
+// Whether the request can take one more image occurrence.
+static iree_status_t loom_serve_text_chat_admit_image(
+    const loom_serve_text_chat_content_t* content,
+    iree_host_size_t content_ordinal) {
   if (content->message_ordinal > UINT32_MAX || content_ordinal > UINT32_MAX) {
     return iree_make_status(IREE_STATUS_OUT_OF_RANGE,
                             "chat content ordinal exceeds 32 bits");
@@ -315,10 +319,18 @@ static iree_status_t loom_serve_text_chat_inspect_image(
         "chat request supports at most %zu image occurrences",
         content->chat->policy->images.maximum_count);
   }
-  loom_serve_media_image_info_t info;
-  IREE_RETURN_IF_ERROR(loom_serve_media_image_inspect(
-      source, &content->chat->policy->images.limits,
-      content->chat->host_allocator, &info));
+  return iree_ok_status();
+}
+
+// Publish the established facts of one admitted, inspected input to both the
+// native request and the message-local source frame table. Pixels remain
+// deferred.
+static iree_status_t loom_serve_text_chat_publish_image(
+    loom_serve_text_chat_content_t* content, iree_host_size_t content_ordinal,
+    loom_serve_text_chat_content_kind_t kind,
+    loom_serve_media_image_source_t source,
+    loom_serve_text_chat_image_detail_t detail, double timestamp,
+    const loom_serve_media_image_info_t* info) {
   const iree_host_size_t image_index = content->chat->images.count;
   const iree_host_size_t required_capacity = image_index + 1;
   if (required_capacity > content->chat->images.capacity) {
@@ -329,9 +341,9 @@ static iree_status_t loom_serve_text_chat_inspect_image(
   }
   uint8_t frame[LOOM_SERVE_TEXT_CHAT_FRAME_BYTES];
   iree_unaligned_store_le_u32(frame + LOOM_SERVE_TEXT_CHAT_FRAME_WIDTH_OFFSET,
-                              info.display_width);
+                              info->display_width);
   iree_unaligned_store_le_u32(frame + LOOM_SERVE_TEXT_CHAT_FRAME_HEIGHT_OFFSET,
-                              info.display_height);
+                              info->display_height);
   iree_unaligned_store_le_f64(
       frame + LOOM_SERVE_TEXT_CHAT_FRAME_TIMESTAMP_OFFSET, timestamp);
   IREE_RETURN_IF_ERROR(iree_string_builder_append_string(
@@ -345,10 +357,26 @@ static iree_status_t loom_serve_text_chat_inspect_image(
       .message_ordinal = (uint32_t)content->message_ordinal,
       .content_ordinal = (uint32_t)content_ordinal,
       .text_offset = (uint32_t)content->text->size,
-      .info = info,
+      .info = *info,
   };
   ++content->chat->images.count;
   return iree_ok_status();
+}
+
+// Inspect one input and publish it.
+static iree_status_t loom_serve_text_chat_inspect_image(
+    loom_serve_text_chat_content_t* content, iree_host_size_t content_ordinal,
+    loom_serve_text_chat_content_kind_t kind,
+    loom_serve_media_image_source_t source,
+    loom_serve_text_chat_image_detail_t detail, double timestamp) {
+  IREE_RETURN_IF_ERROR(
+      loom_serve_text_chat_admit_image(content, content_ordinal));
+  loom_serve_media_image_info_t info;
+  IREE_RETURN_IF_ERROR(loom_serve_media_image_inspect(
+      source, &content->chat->policy->images.limits,
+      content->chat->host_allocator, &info));
+  return loom_serve_text_chat_publish_image(content, content_ordinal, kind,
+                                            source, detail, timestamp, &info);
 }
 
 static iree_status_t loom_serve_text_chat_image_part(
@@ -406,6 +434,95 @@ static iree_string_view_t loom_serve_text_chat_video_component(
   return component;
 }
 
+// Number of frames sampled from a clip of |frame_count| frames playing at
+// |source_rate| frames per second when |target_rate| frames are wanted per
+// second of clip. The product is truncated before the bounds apply, and the
+// clip's length bounds the result last.
+static uint32_t loom_serve_text_chat_video_sample_count(
+    const loom_serve_text_video_sampling_t* sampling, uint32_t frame_count,
+    double source_rate, double target_rate) {
+  const double wanted = (double)frame_count / source_rate * target_rate;
+  uint32_t count = wanted >= (double)sampling->maximum_frames
+                       ? sampling->maximum_frames
+                       : (uint32_t)wanted;
+  count = iree_max(count, sampling->minimum_frames);
+  count = iree_min(count, sampling->maximum_frames);
+  return iree_min(count, frame_count);
+}
+
+// Display-order frame of sample |index| of |count| spread evenly over a clip of
+// |frame_count| frames with both ends included. A position halfway between two
+// frames rounds to the even one.
+static uint32_t loom_serve_text_chat_video_sample_frame(uint32_t index,
+                                                        uint32_t count,
+                                                        uint32_t frame_count) {
+  if (count <= 1) {
+    return 0;
+  }
+  if (index + 1 == count) {
+    return frame_count - 1;
+  }
+  const double step = (double)(frame_count - 1) / (double)(count - 1);
+  return (uint32_t)rint((double)index * step);
+}
+
+// Sample one MP4 clip into frames. The container is parsed once here. Every
+// sampled frame names the same borrowed payload and its own display-order
+// frame, so pixels remain deferred and the clip is decoded once per projection
+// window.
+static iree_status_t loom_serve_text_chat_video_clip(
+    loom_serve_text_chat_content_t* content, iree_host_size_t content_ordinal,
+    iree_string_view_t cursor) {
+  const loom_serve_text_chat_policy_t* policy = content->chat->policy;
+  const loom_serve_text_chat_video_options_t* options = content->video;
+  IREE_RETURN_IF_ERROR(
+      loom_serve_text_chat_admit_image(content, content_ordinal));
+  const loom_serve_media_image_source_t clip = {
+      .value = loom_serve_text_chat_video_component(&cursor),
+      .format = LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4,
+  };
+  if (cursor.data) {
+    return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                            "a data:video/mp4;base64 video_url holds exactly "
+                            "one base64 payload");
+  }
+  if (options->timestamps.size) {
+    return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                            "video frames_indices names client-selected JPEG "
+                            "frames; an MP4 clip is sampled by the server");
+  }
+  if (policy->video.frame_rate == 0.0) {
+    return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                            "this model declares no video sampling; send a "
+                            "data:video/jpeg;base64 frame sequence");
+  }
+  loom_serve_media_video_info_t video;
+  IREE_RETURN_IF_ERROR(loom_serve_media_video_inspect(
+      clip, &policy->images.limits, content->chat->host_allocator, &video));
+  const uint32_t count = loom_serve_text_chat_video_sample_count(
+      &policy->video, video.frame_count, video.frame_rate,
+      options->has_fps ? options->fps : policy->video.frame_rate);
+  const iree_host_size_t first = content->chat->images.count;
+  for (uint32_t i = 0; i < count; ++i) {
+    loom_serve_media_image_source_t source = clip;
+    source.frame =
+        loom_serve_text_chat_video_sample_frame(i, count, video.frame_count);
+    loom_serve_media_image_info_t info;
+    IREE_RETURN_IF_ERROR(
+        loom_serve_media_video_frame_info(&video, source.frame, &info));
+    IREE_RETURN_IF_ERROR(
+        loom_serve_text_chat_admit_image(content, content_ordinal));
+    IREE_RETURN_IF_ERROR(loom_serve_text_chat_publish_image(
+        content, content_ordinal, LOOM_SERVE_TEXT_CHAT_CONTENT_VIDEO, source,
+        LOOM_SERVE_TEXT_CHAT_IMAGE_DETAIL_AUTO,
+        (double)source.frame / video.frame_rate, &info));
+  }
+  return loom_serve_text_chat_content_record(
+      content, LOOM_SERVE_TEXT_CHAT_CONTENT_VIDEO, 0, 0,
+      (uint32_t)(first - content->first_image), count,
+      LOOM_SERVE_TEXT_CHAT_IMAGE_DETAIL_AUTO);
+}
+
 static iree_status_t loom_serve_text_chat_video_part(
     loom_serve_text_chat_content_t* content, iree_host_size_t content_ordinal,
     iree_string_view_t value) {
@@ -421,18 +538,23 @@ static iree_status_t loom_serve_text_chat_video_part(
   iree_host_size_t prefix_length = 0;
   IREE_RETURN_IF_ERROR(
       iree_json_unescape_string(header, 0, NULL, &prefix_length));
-  if (!cursor.data || prefix_length != sizeof(prefix)) {
+  if (!cursor.data || prefix_length > sizeof(prefix)) {
     return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
                             "video_url requires a data:video/jpeg;base64 "
-                            "frame sequence; containers and remote URLs are "
-                            "not supported");
+                            "frame sequence or a data:video/mp4;base64 clip; "
+                            "remote URLs are not supported");
   }
   IREE_RETURN_IF_ERROR(iree_json_unescape_string(header, sizeof(prefix), prefix,
                                                  &prefix_length));
-  if (!iree_string_view_equal_case(iree_make_string_view(prefix, prefix_length),
-                                   IREE_SV("data:video/jpeg;base64"))) {
+  const iree_string_view_t scheme =
+      iree_make_string_view(prefix, prefix_length);
+  if (iree_string_view_equal_case(scheme, IREE_SV("data:video/mp4;base64"))) {
+    return loom_serve_text_chat_video_clip(content, content_ordinal, cursor);
+  }
+  if (!iree_string_view_equal_case(scheme, IREE_SV("data:video/jpeg;base64"))) {
     return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
-                            "video_url requires data:video/jpeg;base64");
+                            "video_url requires data:video/jpeg;base64 or "
+                            "data:video/mp4;base64");
   }
   const loom_serve_text_chat_video_options_t* options = content->video;
   const iree_host_size_t timestamp_count =

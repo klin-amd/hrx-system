@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <numeric>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "iree/base/internal/arena.h"
@@ -101,6 +103,22 @@ class SourceChatPolicyTest : public ::testing::Test {
            "],\"media_io_kwargs\":{\"video\":" + options + "}}";
   }
 
+  static std::string ClipMessage(const std::string& payload) {
+    return "{\"role\":\"user\",\"content\":[{\"type\":\"video_url\","
+           "\"video_url\":{\"url\":\"data:video/mp4;base64," +
+           payload + "\"}}]}";
+  }
+
+  // Display-order clip frame of every image occurrence of |chat|.
+  static std::vector<uint32_t> SampledFrames(
+      const loom_serve_text_chat_t& chat) {
+    std::vector<uint32_t> frames;
+    for (iree_host_size_t i = 0; i < chat.images.count; ++i) {
+      frames.push_back(chat.images.values[i].source.frame);
+    }
+    return frames;
+  }
+
   // A real 2x2 RGB JPEG (solid red); video/jpeg frames use the JPEG decoder.
   static constexpr char kJpeg[] =
       "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYI"
@@ -118,6 +136,42 @@ class SourceChatPolicyTest : public ::testing::Test {
   static constexpr char kAlphaPam[] =
       "UDcKV0lEVEggMgpIRUlHSFQgMgpERVBUSCA0Ck1BWFZBTCAyNTUKVFVQTFRZUEUg"
       "UkdCX0FMUEhBCkVOREhEUgoKFB4AKDI8gEZQWv9kbnjI";
+  // A 36x28, 6 fps, 16-frame H.264 High clip in an MP4 container.
+  static constexpr char kMp4[] =
+      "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"
+      "AAAAAAAACGlsc3Q=";
 
   // One source program/tokenizer, shared across serialized policy callers.
   inline static loom_serve_test_text_policy_t* policy_owner_ = nullptr;
@@ -806,6 +860,196 @@ TEST_F(SourceChatPolicyTest, ExplicitAllFramesDoesNotTruncateAtDefaultLimit) {
       host_allocator_, &chat));
   EXPECT_EQ(chat.images.count, 33u);
   EXPECT_DOUBLE_EQ(chat.images.values[32].timestamp, 32.0);
+  loom_serve_text_chat_deinitialize(&chat);
+}
+
+TEST_F(SourceChatPolicyTest, Mp4ClipIsSampledAtTheDeclaredRate) {
+  if (!loom_serve_media_image_codec(LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4)) {
+    GTEST_SKIP() << "MP4 video input is disabled in this build";
+  }
+  auto policy = *loom_serve_test_text_policy_chat(policy_owner_);
+  policy.images.maximum_count = 8;
+  policy.video = {
+      .frame_rate = 2.0, .minimum_frames = 4, .maximum_frames = 768};
+  // Options that only describe the clip do not change what is sampled.
+  for (const auto& body :
+       {Request(ClipMessage(kMp4), 4),
+        VideoRequest(
+            ClipMessage(kMp4),
+            R"({"num_frames":-1,"total_num_frames":16,"duration":2.6667,"do_sample_frames":false})")}) {
+    SCOPED_TRACE(body);
+    loom_serve_text_chat_t chat = {};
+    IREE_ASSERT_OK(loom_serve_text_chat_initialize(
+        &policy, policy.name, iree_make_cstring_view(body.c_str()), 10, 4,
+        host_allocator_, &chat));
+    // 16 frames at 6 fps play for 2.67 s: five frames at 2 fps, spread over
+    // the clip with both ends included.
+    EXPECT_EQ(SampledFrames(chat), (std::vector<uint32_t>{0, 4, 8, 11, 15}));
+    ASSERT_EQ(chat.images.count, 5u);
+    for (iree_host_size_t i = 0; i < chat.images.count; ++i) {
+      SCOPED_TRACE(i);
+      const auto& image = chat.images.values[i];
+      EXPECT_EQ(image.kind, LOOM_SERVE_TEXT_CHAT_CONTENT_VIDEO);
+      EXPECT_EQ(image.source.format, LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4);
+      // Every frame borrows the one payload of the request.
+      EXPECT_EQ(image.source.value.data,
+                chat.images.values[0].source.value.data);
+      EXPECT_EQ(image.source.value.size,
+                chat.images.values[0].source.value.size);
+      EXPECT_EQ(image.info.frame, image.source.frame);
+      EXPECT_EQ(image.info.display_width, 36u);
+      EXPECT_EQ(image.info.display_height, 28u);
+      // Timestamps are positions in the clip, not in the sampled sequence.
+      EXPECT_DOUBLE_EQ(image.timestamp, image.source.frame / 6.0);
+    }
+    // The source policy sees the clip as one ordered part, as it does a JPEG
+    // sequence.
+    ASSERT_EQ(chat.projections.count, 1u);
+    const auto& projection = chat.projections.values[0];
+    EXPECT_EQ(projection.image_begin, 0u);
+    EXPECT_EQ(projection.image_count, 5u);
+    ASSERT_EQ(projection.metadata_length, 80u);
+    const char* metadata =
+        iree_string_builder_buffer(&chat.projections.metadata) +
+        projection.metadata_offset;
+    for (iree_host_size_t i = 0; i < chat.images.count; ++i) {
+      SCOPED_TRACE(i);
+      EXPECT_EQ(iree_unaligned_load_le_u32(metadata + i * 16), 36u);
+      EXPECT_EQ(iree_unaligned_load_le_u32(metadata + i * 16 + 4), 28u);
+      EXPECT_DOUBLE_EQ(iree_unaligned_load_le_f64(metadata + i * 16 + 8),
+                       chat.images.values[i].source.frame / 6.0);
+    }
+    loom_serve_text_input_t input = {};
+    IREE_ASSERT_OK(loom_serve_text_input_prepare(&chat, {}, false, 16, &input,
+                                                 host_allocator_));
+    ASSERT_EQ(input.media_span_count, 1u);
+    EXPECT_EQ(input.media_spans[0].projection_index, 0u);
+    EXPECT_EQ(input.media_spans[0].input_count, 5u);
+    loom_serve_text_input_deinitialize(&input, host_allocator_);
+    loom_serve_text_chat_deinitialize(&chat);
+  }
+}
+
+TEST_F(SourceChatPolicyTest, Mp4ClipSamplingFollowsRequestRateAndBounds) {
+  if (!loom_serve_media_image_codec(LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4)) {
+    GTEST_SKIP() << "MP4 video input is disabled in this build";
+  }
+  std::vector<uint32_t> every_frame(16);
+  std::iota(every_frame.begin(), every_frame.end(), 0u);
+  struct Case {
+    loom_serve_text_video_sampling_t sampling;
+    const char* options;
+    std::vector<uint32_t> frames;
+  };
+  const std::vector<Case> cases = {
+      // An absent or null request rate leaves the declared rate in force.
+      {{2.0, 4, 768}, "{}", {0, 4, 8, 11, 15}},
+      {{2.0, 4, 768}, R"({"fps":null})", {0, 4, 8, 11, 15}},
+      // The request rate replaces the declared one: the clip's own rate keeps
+      // every frame.
+      {{2.0, 4, 768}, R"({"fps":6})", every_frame},
+      // The length of the clip bounds the count last.
+      {{2.0, 4, 768}, R"({"fps":1000})", every_frame},
+      // Two frames wanted, raised to the declared minimum.
+      {{2.0, 4, 768}, R"({"fps":1})", {0, 5, 10, 15}},
+      // The declared maximum bounds the rate. Position 7.5 rounds to 8.
+      {{2.0, 1, 3}, "{}", {0, 8, 15}},
+      // Halfway positions round to the even frame: 2.5 and 12.5 down, 7.5 up.
+      {{2.0, 7, 768}, "{}", {0, 2, 5, 8, 10, 12, 15}},
+      // A single sample is the first frame.
+      {{2.0, 1, 1}, "{}", {0}},
+  };
+  for (const auto& test : cases) {
+    SCOPED_TRACE(test.options);
+    SCOPED_TRACE(test.frames.size());
+    auto policy = *loom_serve_test_text_policy_chat(policy_owner_);
+    policy.images.maximum_count = 32;
+    policy.video = test.sampling;
+    const std::string body = VideoRequest(ClipMessage(kMp4), test.options);
+    loom_serve_text_chat_t chat = {};
+    IREE_ASSERT_OK(loom_serve_text_chat_initialize(
+        &policy, policy.name, iree_make_cstring_view(body.c_str()), 10, 4,
+        host_allocator_, &chat));
+    EXPECT_EQ(SampledFrames(chat), test.frames);
+    loom_serve_text_chat_deinitialize(&chat);
+  }
+}
+
+TEST_F(SourceChatPolicyTest, RejectsMp4ClipsOutsideTheSamplingContract) {
+  // These requests are rejected before the container is read, so the result
+  // does not depend on the video codec of the build.
+  const auto* unsampled = loom_serve_test_text_policy_chat(policy_owner_);
+  auto sampled = *unsampled;
+  sampled.images.maximum_count = 8;
+  sampled.video = {
+      .frame_rate = 2.0, .minimum_frames = 4, .maximum_frames = 768};
+  const std::vector<
+      std::pair<const loom_serve_text_chat_policy_t*, std::string>>
+      invalid = {
+          // Without declared sampling the model takes selected frames only.
+          {unsampled, Request(ClipMessage(kMp4), 4)},
+          // Frame indices name frames the client selected.
+          {&sampled, VideoRequest(ClipMessage(kMp4),
+                                  R"({"frames_indices":[0,1]})")},
+          // A clip is one payload.
+          {&sampled, Request(ClipMessage(std::string(kMp4) + "," + kMp4), 4)},
+      };
+  for (const auto& [policy, body] : invalid) {
+    SCOPED_TRACE(body);
+    loom_serve_text_chat_t chat = {};
+    IREE_EXPECT_STATUS_IS(
+        IREE_STATUS_INVALID_ARGUMENT,
+        loom_serve_text_chat_initialize(policy, policy->name,
+                                        iree_make_cstring_view(body.c_str()),
+                                        10, 4, host_allocator_, &chat));
+    EXPECT_EQ(chat.images.count, 0u);
+    EXPECT_EQ(chat.projections.count, 0u);
+    loom_serve_text_chat_deinitialize(&chat);
+  }
+}
+
+TEST_F(SourceChatPolicyTest, RejectsUnreadableAndOversizedMp4Clips) {
+  if (!loom_serve_media_image_codec(LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4)) {
+    GTEST_SKIP() << "MP4 video input is disabled in this build";
+  }
+  auto policy = *loom_serve_test_text_policy_chat(policy_owner_);
+  policy.video = {
+      .frame_rate = 2.0, .minimum_frames = 4, .maximum_frames = 768};
+  // The last request is a readable clip whose five sampled frames exceed the
+  // four image occurrences this policy admits.
+  for (const auto& payload :
+       {std::string(), std::string(kJpeg), std::string(kMp4).substr(0, 400),
+        std::string(kMp4)}) {
+    const std::string body = Request(ClipMessage(payload), 4);
+    SCOPED_TRACE(body);
+    loom_serve_text_chat_t chat = {};
+    IREE_EXPECT_STATUS_IS(
+        IREE_STATUS_INVALID_ARGUMENT,
+        loom_serve_text_chat_initialize(&policy, policy.name,
+                                        iree_make_cstring_view(body.c_str()),
+                                        10, 4, host_allocator_, &chat));
+    EXPECT_EQ(chat.images.count, 0u);
+    EXPECT_EQ(chat.projections.count, 0u);
+    loom_serve_text_chat_deinitialize(&chat);
+  }
+}
+
+TEST_F(SourceChatPolicyTest, Mp4ClipNeedsTheVideoCodecOfTheBuild) {
+  if (loom_serve_media_image_codec(LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4)) {
+    GTEST_SKIP() << "MP4 video input is enabled in this build";
+  }
+  auto policy = *loom_serve_test_text_policy_chat(policy_owner_);
+  policy.images.maximum_count = 8;
+  policy.video = {
+      .frame_rate = 2.0, .minimum_frames = 4, .maximum_frames = 768};
+  const std::string body = Request(ClipMessage(kMp4), 4);
+  loom_serve_text_chat_t chat = {};
+  IREE_EXPECT_STATUS_IS(
+      IREE_STATUS_UNIMPLEMENTED,
+      loom_serve_text_chat_initialize(&policy, policy.name,
+                                      iree_make_cstring_view(body.c_str()), 10,
+                                      4, host_allocator_, &chat));
+  EXPECT_EQ(chat.images.count, 0u);
   loom_serve_text_chat_deinitialize(&chat);
 }
 

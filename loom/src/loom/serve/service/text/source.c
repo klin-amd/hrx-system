@@ -6,6 +6,7 @@
 
 #include "loom/serve/service/text/source.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "iree/base/internal/json.h"
@@ -437,6 +438,49 @@ static iree_status_t loom_serve_text_source_resolve_verification_stops(
   return iree_ok_status();
 }
 
+// A package whose model samples video containers declares the sampling in its
+// selected variant configuration. Without llm.video_sample_fps the model takes
+// client-selected frames only and the frame bounds are not read.
+static iree_status_t loom_serve_text_source_resolve_video_sampling(
+    const loom_serve_text_options_t* options,
+    loom_serve_text_source_t* source) {
+  if (source->mode != LOOM_SERVE_TEXT_MODE_GENERATE || !options->sources.card) {
+    return iree_ok_status();
+  }
+  const loom_model_selection_t* selection =
+      loom_model_card_selection(options->sources.card);
+  iree_string_view_t rate = iree_string_view_empty();
+  IREE_RETURN_IF_ERROR(iree_json_try_lookup_object_value(
+      selection->config, IREE_SV("llm.video_sample_fps"), &rate));
+  if (iree_string_view_is_empty(rate) ||
+      iree_string_view_equal(rate, IREE_SV("null"))) {
+    return iree_ok_status();
+  }
+  double frame_rate = 0.0;
+  IREE_RETURN_IF_ERROR(iree_json_parse_double(rate, &frame_rate));
+  int64_t minimum_frames = 0;
+  int64_t maximum_frames = 0;
+  IREE_RETURN_IF_ERROR(iree_json_try_lookup_int64(
+      selection->config, IREE_SV("llm.video_min_frames"), 0, &minimum_frames));
+  IREE_RETURN_IF_ERROR(iree_json_try_lookup_int64(
+      selection->config, IREE_SV("llm.video_max_frames"), 0, &maximum_frames));
+  if (!isfinite(frame_rate) || frame_rate <= 0.0 || minimum_frames < 1 ||
+      maximum_frames < minimum_frames || maximum_frames > UINT32_MAX) {
+    return iree_make_status(
+        IREE_STATUS_INVALID_ARGUMENT,
+        "llm.video_sample_fps must be positive and finite with 1 <= "
+        "llm.video_min_frames <= llm.video_max_frames, got %" PRId64
+        " and %" PRId64,
+        minimum_frames, maximum_frames);
+  }
+  source->video_sampling = (loom_serve_text_video_sampling_t){
+      .frame_rate = frame_rate,
+      .minimum_frames = (uint32_t)minimum_frames,
+      .maximum_frames = (uint32_t)maximum_frames,
+  };
+  return iree_ok_status();
+}
+
 iree_status_t loom_serve_text_source_initialize(
     loom_runtime_jit_t* jit, const loom_serve_text_options_t* options,
     iree_allocator_t host_allocator, loom_serve_text_source_t* out_source,
@@ -448,6 +492,8 @@ iree_status_t loom_serve_text_source_initialize(
   out_source->host_allocator = host_allocator;
   IREE_RETURN_IF_ERROR(
       loom_serve_text_source_resolve_verification_stops(options, out_source));
+  IREE_RETURN_IF_ERROR(
+      loom_serve_text_source_resolve_video_sampling(options, out_source));
   IREE_RETURN_IF_ERROR(
       iree_vm_environment_allocate(host_allocator, &out_source->environment));
   IREE_RETURN_IF_ERROR(
