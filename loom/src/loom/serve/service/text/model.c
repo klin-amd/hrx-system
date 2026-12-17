@@ -1808,8 +1808,84 @@ iree_status_t loom_serve_text_model_submit_epoch_with_verification_stops(
   return iree_ok_status();
 }
 
+// Asks the source for the logits rows of the published epoch and validates
+// every record against the returned storage, so that later row reads cannot
+// fail. The caller releases the returned storage after reading its rows.
+static iree_status_t loom_serve_text_publish_logits(
+    loom_serve_text_model_t* model, iree_vm_buffer_t** out_storage,
+    iree_const_byte_span_t* out_rows) {
+  *out_storage = NULL;
+  *out_rows = iree_const_byte_span_empty();
+  const iree_host_size_t span_count = model->invocation.span_count;
+  uint8_t* records = model->control.host.bytes[TEXT_HOST_LOGITS].data;
+  // A source writes only the spans it has a row for.
+  memset(records, 0, span_count * 2 * sizeof(int64_t));
+  iree_vm_variant_t arguments[] = {
+      iree_vm_buffer_variant_from_ptr_borrowed(&model->source.vm_types,
+                                               model->source.control_state),
+      iree_vm_buffer_variant_from_ptr_borrowed(
+          &model->source.vm_types, model->control.host.buffers[TEXT_HOST_PLAN]),
+      iree_vm_variant_from_i32((int32_t)span_count),
+      iree_vm_buffer_variant_from_ptr_borrowed(
+          &model->source.vm_types,
+          model->control.host.buffers[TEXT_HOST_OUTPUTS]),
+      iree_vm_buffer_variant_from_ptr_borrowed(
+          &model->source.vm_types,
+          model->control.host.buffers[TEXT_HOST_LOGITS]),
+  };
+  iree_vm_variant_t result = {0};
+  iree_status_t status =
+      loom_serve_text_invoke(model, model->control.logits_epoch,
+                             iree_vm_variant_span_from_array(arguments),
+                             iree_vm_variant_span_from_ptr(&result, 1));
+  iree_vm_buffer_t* storage = NULL;
+  if (iree_status_is_ok(status)) {
+    status = iree_vm_buffer_ptr_from_variant_move(&model->source.vm_types,
+                                                  &result, &storage);
+  }
+  if (iree_status_is_ok(status) && !storage) {
+    status = iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                              "source logits rows must not be null");
+  }
+  iree_const_byte_span_t rows = iree_const_byte_span_empty();
+  if (iree_status_is_ok(status)) {
+    status = iree_vm_buffer_map_read(storage, 0, iree_vm_buffer_length(storage),
+                                     &rows);
+  }
+  for (iree_host_size_t i = 0; i < span_count && iree_status_is_ok(status);
+       ++i) {
+    const uint8_t* record = records + i * 2 * sizeof(int64_t);
+    const int64_t offset = (int64_t)iree_unaligned_load_le_u64(record);
+    const int64_t count =
+        (int64_t)iree_unaligned_load_le_u64(record + sizeof(int64_t));
+    if (offset < 0 || count < 0 || (uint64_t)offset > rows.data_length ||
+        (uint64_t)count >
+            (rows.data_length - (uint64_t)offset) / sizeof(float)) {
+      status =
+          iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                           "source logits row %zu exceeds its %zu byte storage",
+                           i, rows.data_length);
+    }
+  }
+  if (iree_status_is_ok(status)) {
+    *out_storage = storage;
+    *out_rows = rows;
+  } else {
+    iree_vm_buffer_release(storage);
+  }
+  iree_vm_variant_reset(&result);
+  return status;
+}
+
 iree_status_t loom_serve_text_model_complete_epoch(
     loom_serve_text_model_t* model, loom_serve_text_result_t* out_results) {
+  return loom_serve_text_model_complete_epoch_with_logprobs(model, out_results,
+                                                            NULL);
+}
+
+iree_status_t loom_serve_text_model_complete_epoch_with_logprobs(
+    loom_serve_text_model_t* model, loom_serve_text_result_t* out_results,
+    loom_serve_text_logprob_t* out_logprobs) {
   const loom_serve_text_media_epoch_t* media = &model->invocation.media;
   iree_vm_buffer_t* media_plan =
       media->plan ? media->plan : model->control.host.buffers[TEXT_HOST_INPUT];
@@ -1855,6 +1931,15 @@ iree_status_t loom_serve_text_model_complete_epoch(
   IREE_RETURN_IF_ERROR(loom_serve_text_epoch_plan_validate_progress(
       model->invocation.span_count, model->invocation.grants,
       model->invocation.extents, records));
+  // A verified epoch can accept several tokens per span; only the ordinary
+  // selection has one row behind it.
+  iree_vm_buffer_t* logits_storage = NULL;
+  iree_const_byte_span_t logits_rows = iree_const_byte_span_empty();
+  if (out_logprobs && model->source.logprobs &&
+      !iree_any_bit_set(model->invocation.flags, TEXT_EPOCH_FLAG_VERIFY)) {
+    IREE_RETURN_IF_ERROR(
+        loom_serve_text_publish_logits(model, &logits_storage, &logits_rows));
+  }
   for (iree_host_size_t i = 0; i < model->invocation.span_count; ++i) {
     const uint8_t* record =
         records + i * TEXT_PROGRESS_FIELD_COUNT * sizeof(int32_t);
@@ -1871,6 +1956,23 @@ iree_status_t loom_serve_text_model_complete_epoch(
     if (out_results) {
       out_results[i] = result;
     }
+    if (out_logprobs) {
+      out_logprobs[i] = (loom_serve_text_logprob_t){0};
+      const uint8_t* logits_record =
+          model->control.host.bytes[TEXT_HOST_LOGITS].data +
+          i * 2 * sizeof(int64_t);
+      const uint64_t logits_count =
+          logits_storage
+              ? iree_unaligned_load_le_u64(logits_record + sizeof(int64_t))
+              : 0;
+      if (logits_count && result.output_count == 1) {
+        loom_serve_text_logprob_compute(
+            iree_make_const_byte_span(
+                logits_rows.data + iree_unaligned_load_le_u64(logits_record),
+                logits_count * sizeof(float)),
+            result.tokens[0], &out_logprobs[i]);
+      }
+    }
     loom_serve_text_row_t* row =
         model->rows[model->invocation.grants[i].row_index];
     row->state->position += result.consumed_count;
@@ -1884,6 +1986,7 @@ iree_status_t loom_serve_text_model_complete_epoch(
           row->transfer.token == model->source.eos_token;
     }
   }
+  iree_vm_buffer_release(logits_storage);
   model->invocation.span_count = 0;
   loom_serve_text_media_epoch_deinitialize(&model->invocation.media);
   loom_runtime_residency_release(model->residency);

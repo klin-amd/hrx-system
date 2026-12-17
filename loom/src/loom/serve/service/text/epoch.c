@@ -15,12 +15,13 @@ iree_status_t loom_serve_text_epoch_initialize(
   iree_host_size_t spans = 0, results = 0, tokens = 0, positions = 0;
   iree_host_size_t limits = 0, prefill = 0, rows = 0, ready = 0;
   iree_host_size_t first = 0, continuation = 0, next_spans = 0;
-  iree_host_size_t next_limits = 0;
+  iree_host_size_t next_limits = 0, logprobs = 0;
   iree_host_size_t total = 0;
   IREE_RETURN_IF_ERROR(IREE_STRUCT_LAYOUT(
       0, &total,
       IREE_STRUCT_FIELD(span_capacity, loom_serve_text_span_t, &spans),
       IREE_STRUCT_FIELD(span_capacity, loom_serve_text_result_t, &results),
+      IREE_STRUCT_FIELD(span_capacity, loom_serve_text_logprob_t, &logprobs),
       IREE_STRUCT_FIELD_ALIGNED(span_capacity, iree_host_size_t,
                                 iree_alignof(iree_host_size_t), &positions),
       IREE_STRUCT_FIELD(span_capacity, loom_serve_text_epoch_row_t, &rows),
@@ -38,6 +39,7 @@ iree_status_t loom_serve_text_epoch_initialize(
   out_epoch->storage = storage;
   out_epoch->spans = (loom_serve_text_span_t*)(storage + spans);
   out_epoch->results = (loom_serve_text_result_t*)(storage + results);
+  out_epoch->logprobs = (loom_serve_text_logprob_t*)(storage + logprobs);
   out_epoch->decode_tokens = (int32_t*)(storage + tokens);
   out_epoch->positions = (iree_host_size_t*)(storage + positions);
   out_epoch->output_limits = (uint32_t*)(storage + limits);
@@ -180,6 +182,7 @@ static void loom_serve_text_epoch_prepare_first(
   epoch->start.serial = 0;
   epoch->start.time = 0;
   memset(epoch->results, 0, count * sizeof(*epoch->results));
+  memset(epoch->logprobs, 0, count * sizeof(*epoch->logprobs));
   memset(epoch->output_limits, 0, count * sizeof(*epoch->output_limits));
   loom_serve_text_span_t* spans = epoch->spans;
   int32_t* decode_tokens = epoch->decode_tokens;
@@ -513,12 +516,14 @@ iree_status_t loom_serve_text_epoch_complete(
     loom_serve_text_model_t* model, loom_service_text_schedule_mode_t mode,
     loom_serve_text_epoch_t* epoch) {
   if (mode == LOOM_SERVICE_TEXT_SCHEDULE_PACKED) {
-    return loom_serve_text_model_complete_epoch(model, epoch->results);
+    return loom_serve_text_model_complete_epoch_with_logprobs(
+        model, epoch->results, epoch->logprobs);
   }
   const loom_serve_text_span_t* span = &epoch->spans[epoch->cursor];
   if (span->media) {
-    IREE_RETURN_IF_ERROR(loom_serve_text_model_complete_epoch(
-        model, &epoch->results[epoch->cursor]));
+    IREE_RETURN_IF_ERROR(loom_serve_text_model_complete_epoch_with_logprobs(
+        model, &epoch->results[epoch->cursor],
+        &epoch->logprobs[epoch->cursor]));
     ++epoch->cursor;
     return iree_ok_status();
   }

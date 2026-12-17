@@ -681,8 +681,8 @@ static iree_status_t loom_serve_text_process_output(void* user_data) {
     } else if (output->output_count) {
       loom_serve_text_session_append_tokens(
           session, service->name, output->output_count, output->tokens,
-          &service->scratch, &service->tool_calls, &service->completion_scratch,
-          iree_arena_allocator(&arena));
+          &service->epoch.logprobs[i], &service->scratch, &service->tool_calls,
+          &service->completion_scratch, iree_arena_allocator(&arena));
     }
   }
   iree_arena_deinitialize(&arena);

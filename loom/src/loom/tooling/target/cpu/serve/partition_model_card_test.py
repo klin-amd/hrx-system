@@ -123,7 +123,7 @@ def main(fetch, serve, fixture, *built):
             renamed = root / f"built-{index}.json"
             renamed.write_text(json.dumps(document))
             checks.append((renamed, "xbbx"))
-        check_models(serve, checks)
+        check_models(serve, checks, logprobs=False)
 
 
 if __name__ == "__main__":

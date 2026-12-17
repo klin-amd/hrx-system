@@ -34,7 +34,10 @@ enum {
   TEXT_HOST_PROPOSAL_COUNTS = 11,
   // LE u32 count followed by four LE i32 stop IDs per first-plan ordinal.
   TEXT_HOST_VERIFICATION_STOPS = 12,
-  TEXT_HOST_BUFFER_COUNT = 13,
+  // Two LE i64 per first-plan ordinal: the byte offset of the span's f32
+  // logits row in the buffer logits_epoch returns, and its element count.
+  TEXT_HOST_LOGITS = 13,
+  TEXT_HOST_BUFFER_COUNT = 14,
 };
 
 // Linked model-wide VM control and its borrowed native capabilities. The
@@ -58,6 +61,9 @@ typedef struct loom_serve_text_control_t {
   // Number of bound publisher arguments. Released publishers lack the final
   // actual-candidate-count destination.
   iree_host_size_t publish_argument_count;
+  // Selected-token logits rows of a published epoch. Null unless the source
+  // contract includes the role.
+  iree_vm_function_t logits_epoch;
   // Row-table encoding after recurrent slot ownership changes.
   iree_vm_function_t encode_state;
   // Cold retained-layout growth and migration of source-owned host policy.

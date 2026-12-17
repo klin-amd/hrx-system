@@ -19,6 +19,7 @@
 #include "loom/serve/service/text/cache_policy.h"
 #include "loom/serve/service/text/capture.h"
 #include "loom/serve/service/text/chat.h"
+#include "loom/serve/service/text/logprobs.h"
 #include "loom/serve/service/text/media_input.h"
 #include "loom/serve/service/text/warmup.h"
 #include "loom/service/text/schedule.h"
@@ -713,6 +714,16 @@ iree_status_t loom_serve_text_model_submit_epoch_with_verification_stops(
 // also ends the run and preserves ownership for outer model destruction.
 iree_status_t loom_serve_text_model_complete_epoch(
     loom_serve_text_model_t* model, loom_serve_text_result_t* out_results);
+
+// As loom_serve_text_model_complete_epoch, also reporting the distribution
+// behind each span's selected token. Optional out_logprobs has the submitted
+// span count and is in caller order. An entry keeps a zero count when the
+// source contract lacks the logits_epoch role, the source published no row for
+// the span, the epoch verified proposals, or the span did not select exactly
+// one token. A malformed source record fails like any VM publication error.
+iree_status_t loom_serve_text_model_complete_epoch_with_logprobs(
+    loom_serve_text_model_t* model, loom_serve_text_result_t* out_results,
+    loom_serve_text_logprob_t* out_logprobs);
 
 // Synchronous outer-thread joins over submit_epoch and complete_epoch. Epoch
 // selects ordinary input; verify requires drafting and returns semantic
