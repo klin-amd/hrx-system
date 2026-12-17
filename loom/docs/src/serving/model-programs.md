@@ -707,6 +707,15 @@ later candidates and the continuation do not advance. This contract bounds
 acceptance of already proposed IDs. It does not constrain which IDs a drafter,
 sampler, or future constrained decoder may produce.
 
+A package whose source policy takes video frames can let the runtime sample
+[MP4 clips](http-profiles.md#image-input) by setting `"llm.video_sample_fps"`,
+`"llm.video_min_frames"`, and `"llm.video_max_frames"` in its selected variant
+configuration. The rate is positive and finite, and
+`1 <= llm.video_min_frames <= llm.video_max_frames`. The runtime selects the
+frames and hands each to the source policy with its clip timestamp, exactly as
+it hands over the frames of a JPEG sequence. Without `llm.video_sample_fps` the
+package accepts JPEG sequences only.
+
 A generative package can report the distribution behind each selected token by
 setting `"llm.logprobs": true` in its selected variant configuration and
 exporting `text_logits_epoch` and `text_logits_epoch_v2`. The role is

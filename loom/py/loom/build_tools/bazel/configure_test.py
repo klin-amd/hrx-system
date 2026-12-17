@@ -20,6 +20,7 @@ def test_media_options_have_equivalent_portable_and_native_spellings() -> None:
             "-DLOOM_SERVE_IMAGE_INPUT=OFF",
             "-DLOOM_SERVE_IMAGE_CODECS=png;jpeg",
             "-DLOOM_SERVE_AUDIO_CODECS=wav;flac",
+            "-DLOOM_SERVE_VIDEO_CODECS=h264",
         ]
     )
     native = generate(
@@ -27,6 +28,7 @@ def test_media_options_have_equivalent_portable_and_native_spellings() -> None:
             "--//loom/config/serve:image_input=false",
             "--//loom/config/serve:image_codecs=png,jpeg",
             "--//loom/config/serve:audio_codecs=wav,flac",
+            "--//loom/config/serve:video_codecs=h264",
         ]
     )
 
@@ -34,6 +36,8 @@ def test_media_options_have_equivalent_portable_and_native_spellings() -> None:
     assert "build --//loom/config/serve:image_input=false\n" in portable
     assert "build --//loom/config/serve:image_codecs=png,jpeg\n" in portable
     assert "build --//loom/config/serve:audio_codecs=wav,flac\n" in portable
+    assert "build --//loom/config/serve:video_codecs=h264\n" in portable
+    assert "build --//loom/config/serve:video_codecs=\n" in generate([])
 
 
 @pytest.mark.parametrize(
@@ -41,6 +45,7 @@ def test_media_options_have_equivalent_portable_and_native_spellings() -> None:
     [
         ["-DLOOM_SERVE_IMAGE_CODECS=png;typo"],
         ["--//loom/config/serve:audio_codecs=typo"],
+        ["-DLOOM_SERVE_VIDEO_CODECS=h265"],
         [
             "-DLOOM_SERVE_IMAGE_INPUT=ON",
             "--//loom/config/serve:image_input=false",

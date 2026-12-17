@@ -148,3 +148,26 @@ selects.config_setting_group(
         ":flac",
     ],
 )
+
+# Container video is optional and off by default; a video supplied as a JPEG
+# frame sequence has no codec dependency. The H.264 decoder needs POSIX threads
+# and GNU C vector extensions, so the provider is limited to Linux.
+iree_string_list_flag(
+    name = "video_codecs",
+    build_setting_default = [],
+    values = ["h264"],
+)
+
+config_setting(
+    name = "h264_requested",
+    flag_values = {":video_codecs": "h264"},
+)
+
+selects.config_setting_group(
+    name = "h264",
+    match_all = [
+        ":image_input_enabled",
+        ":media_host_linux",
+        ":h264_requested",
+    ],
+)

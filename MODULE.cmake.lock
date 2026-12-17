@@ -20,6 +20,7 @@ set(IREE_DEPENDENCY_IDS
   "catch2"
   "libbacktrace"
   "miniaudio"
+  "edge264"
   "giflib"
   "libwebp"
   "tracy_client"
@@ -201,6 +202,22 @@ set(IREE_DEP_MINIAUDIO_STRIP_PREFIX "miniaudio-0.11.26")
 set(IREE_DEP_MINIAUDIO_BUILD_FILE "//build_tools/third_party/miniaudio:miniaudio.BUILD.bazel")
 set(IREE_DEP_MINIAUDIO_PATCHES "")
 set(IREE_DEP_MINIAUDIO_PATCH_ARGS "")
+
+set(IREE_DEP_EDGE264_KIND "http_archive")
+set(IREE_DEP_EDGE264_OWNER "shared")
+set(IREE_DEP_EDGE264_MODULE_NAME "edge264")
+set(IREE_DEP_EDGE264_REPO_NAME "edge264")
+set(IREE_DEP_EDGE264_VERSION "")
+set(IREE_DEP_EDGE264_DEV_DEPENDENCY "FALSE")
+set(IREE_DEP_EDGE264_SOURCE_URL "")
+set(IREE_DEP_EDGE264_URLS
+  "https://github.com/tvlabs/edge264/archive/9cd446edbebfcba9f5cae53e3a9452f231d67972.tar.gz"
+)
+set(IREE_DEP_EDGE264_SHA256 "9eb4593023aa59e3967e3d06de0edba2a4d0710a9d11af7c6af3a700704fcfd2")
+set(IREE_DEP_EDGE264_STRIP_PREFIX "edge264-9cd446edbebfcba9f5cae53e3a9452f231d67972")
+set(IREE_DEP_EDGE264_BUILD_FILE "//build_tools/third_party/edge264:edge264.BUILD.bazel")
+set(IREE_DEP_EDGE264_PATCHES "")
+set(IREE_DEP_EDGE264_PATCH_ARGS "")
 
 set(IREE_DEP_GIFLIB_KIND "http_archive")
 set(IREE_DEP_GIFLIB_OWNER "shared")

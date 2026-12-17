@@ -17,6 +17,44 @@ using loom_serve::testing::text::Oracle;
 using loom_serve::testing::text::OwnerTurn;
 using loom_serve::testing::text::RegisteredSourceTextServiceTest;
 
+// A 36x28, 6 fps, 16-frame H.264 High clip in an MP4 container. The top-left
+// pixel of every frame is RGB (6, 0, 6).
+constexpr char kMp4[] =
+    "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"
+    "AAAAAAAACGlsc3Q=";
+
 std::string Field(const std::string& object, const char* name) {
   iree_string_view_t value = iree_string_view_empty();
   IREE_EXPECT_OK(iree_json_lookup_object_value(
@@ -400,6 +438,42 @@ TEST_P(ManagedMediaServiceTest,
   ASSERT_EQ(
       Read(Send("", "", "/v1/checkpoints/text", "DELETE")).find("HTTP/1.1 200"),
       0u);
+}
+
+TEST_P(ManagedMediaServiceTest, Mp4ClipIsSampledAsThePackageDeclares) {
+  ASSERT_NO_FATAL_FAILURE(Register());
+  ASSERT_NO_FATAL_FAILURE(Activate());
+  ASSERT_NO_FATAL_FAILURE(Control("undrain"));
+  const std::string message =
+      R"({"role":"user","content":[{"type":"text","text":"a"},)"
+      R"({"type":"video_url","video_url":{"url":"data:video/mp4;base64,)" +
+      std::string(kMp4) + R"("}},{"type":"text","text":"b"}]})";
+  const auto first = Read(Send(Request(message, 4)));
+  if (!GetParam()) {
+    // Only a package declares sampling; an inline declaration has none.
+    EXPECT_EQ(first.find("HTTP/1.1 400"), 0u) << first;
+    EXPECT_NE(first.find("declares no video sampling"), std::string::npos)
+        << first;
+    return;
+  }
+  if (!loom_serve_media_image_codec(LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4)) {
+    EXPECT_EQ(first.find("HTTP/1.1 501"), 0u) << first;
+    return;
+  }
+  // The card samples two frames, the first and the last of the clip. Each is
+  // one feature row: red 6 + opaque alpha 255 + cohort width 1 + checkpoint
+  // bias 2. The text fixture adds the row's index within the clip.
+  const float feature = 264.0f;
+  int32_t bits;
+  std::memcpy(&bits, &feature, sizeof(bits));
+  Oracle oracle;
+  for (int32_t token : {0, bits, bits + 1, 1}) {
+    oracle.Consume(token);
+  }
+  const auto generated = Content(first);
+  EXPECT_EQ(generated, CompleteImage(oracle, 4));
+  // Both frames decode again from the one payload of a repeated request.
+  EXPECT_EQ(Content(Read(Send(Request(message, 4)))), generated);
 }
 
 TEST_P(ManagedMediaServiceTest, IdleTrimReleasesResidentModelComponents) {

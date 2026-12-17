@@ -32,6 +32,7 @@ AUDIO_FUZZ_SEEDS = [
 IMAGE_FUZZ_SEEDS = [
     "//loom/src/loom/serve/media/testdata/image_fuzz:gif.txt",
     "//loom/src/loom/serve/media/testdata/image_fuzz:jpeg.txt",
+    "//loom/src/loom/serve/media/testdata/image_fuzz:mp4.txt",
     "//loom/src/loom/serve/media/testdata/image_fuzz:pam_rgb.txt",
     "//loom/src/loom/serve/media/testdata/image_fuzz:pam_rgba.txt",
     "//loom/src/loom/serve/media/testdata/image_fuzz:pam_truncated.txt",
@@ -123,6 +124,18 @@ loom_cc_library(
 )
 
 loom_cc_library(
+    name = "image_mp4",
+    srcs = ["image_mp4.c"],
+    target_compatible_with = loom_config_compatible_with(["//loom/config/serve:h264"]),
+    deps = [
+        ":image_codec",
+        ":image_metadata",
+        "//runtime/src/iree/base",
+        "//third_party:edge264",
+    ],
+)
+
+loom_cc_library(
     name = "image_codecs",
     srcs = ["image_codecs.c"],
     defines = iree_select({
@@ -140,6 +153,9 @@ loom_cc_library(
     }) + iree_select({
         "//loom/config/serve:webp": ["LOOM_SERVE_IMAGE_CODEC_WEBP=1"],
         "//conditions:default": ["LOOM_SERVE_IMAGE_CODEC_WEBP=0"],
+    }) + iree_select({
+        "//loom/config/serve:h264": ["LOOM_SERVE_VIDEO_CODEC_H264=1"],
+        "//conditions:default": ["LOOM_SERVE_VIDEO_CODEC_H264=0"],
     }),
     deps = [
         ":image_codec",
@@ -158,6 +174,9 @@ loom_cc_library(
         "//conditions:default": [],
     }) + iree_select({
         "//loom/config/serve:webp": [":image_webp"],
+        "//conditions:default": [],
+    }) + iree_select({
+        "//loom/config/serve:h264": [":image_mp4"],
         "//conditions:default": [],
     }),
 )

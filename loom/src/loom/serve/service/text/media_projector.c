@@ -460,6 +460,11 @@ static iree_status_t loom_serve_text_media_projector_prepare(void* user_data) {
       (void**)&inputs));
   iree_host_size_t input_count = 0;
   iree_host_size_t valid_count = 0;
+  // Frames sampled from one video clip name the same borrowed request payload.
+  // The first of them opens it and the rest borrow that input, so one batch
+  // decodes the clip once.
+  const loom_serve_media_image_input_t* clip = NULL;
+  iree_string_view_t clip_value = iree_string_view_empty();
   for (iree_host_size_t i = 0; i < projector->count; ++i) {
     loom_serve_text_media_job_t* job = &projector->jobs[i];
     if (!job->request || !iree_status_is_ok(job->request->forecast_status)) {
@@ -471,10 +476,23 @@ static iree_status_t loom_serve_text_media_projector_prepare(void* user_data) {
     const iree_host_size_t input_begin = input_count;
     for (iree_host_size_t j = 0;
          j < projection->image_count && iree_status_is_ok(job->status); ++j) {
+      const loom_serve_text_chat_image_t* image =
+          &chat->images.values[projection->image_begin + j];
+      loom_serve_media_image_input_t* input = &inputs[input_count++];
+      const bool is_clip =
+          image->source.format == LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4;
+      if (is_clip && clip && image->source.value.data == clip_value.data &&
+          image->source.value.size == clip_value.size) {
+        loom_serve_media_image_input_borrow(clip, &image->info, input);
+        continue;
+      }
       job->status = loom_serve_media_image_input_initialize(
-          chat->images.values[projection->image_begin + j].source,
-          &chat->policy->images.limits, projector->host_allocator,
-          &inputs[input_count++]);
+          image->source, &chat->policy->images.limits,
+          projector->host_allocator, input);
+      if (is_clip && iree_status_is_ok(job->status)) {
+        clip = input;
+        clip_value = image->source.value;
+      }
     }
     if (!iree_status_is_ok(job->status)) {
       continue;

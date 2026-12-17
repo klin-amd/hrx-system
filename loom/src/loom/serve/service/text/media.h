@@ -52,6 +52,17 @@ enum {
   LOOM_SERVE_TEXT_CHAT_FRAME_BYTES = 16,
 };
 
+// Model-declared sampling of a video container into frames. A zero frame_rate
+// means the model takes client-selected frames only.
+typedef struct loom_serve_text_video_sampling_t {
+  // Frames sampled per second of clip.
+  double frame_rate;
+  // Fewest frames sampled, bounded by the length of the clip.
+  uint32_t minimum_frames;
+  // Most frames sampled from one clip.
+  uint32_t maximum_frames;
+} loom_serve_text_video_sampling_t;
+
 // Source chat-message plan. The explicit returned count names records before
 // source-private metadata. Input ranges are message-local, ordered, nonempty,
 // and cover all inspected frames without crossing content parts. Marker bytes

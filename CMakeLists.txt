@@ -176,6 +176,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/build_tools/third_party/libjpeg_turbo/libjpeg
 include("${CMAKE_CURRENT_LIST_DIR}/build_tools/third_party/libpng/libpng.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/build_tools/third_party/libwebp/libwebp.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/build_tools/third_party/miniaudio/miniaudio.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/build_tools/third_party/edge264/edge264.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/build_tools/third_party/rocm/headers.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/build_tools/third_party/rdma_core_headers/rdma_core_headers.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/build_tools/third_party/spirv_tools/spirv_tools.cmake")

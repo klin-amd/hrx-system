@@ -60,6 +60,64 @@ constexpr char kAnimatedPng[] =
     "+M/AwPCfgZGB4f///wwAHvYE/QntND4AAAAaZmNUTAAAAAEAAAACAAAAAgAAAAAAAAAA"
     "AAEAZAAAMW7Q/gAAABpmZEFUAAAAAnicY2RkYmZgYGBiYGBgYGAAAABwAAqS4G35AAAA"
     "AElFTkSuQmCC";
+// A 36x28, 6 fps, 16-frame H.264 High clip in an MP4 container. Its B-frames
+// make decode order differ from display order, and its 48x32 coded picture is
+// cropped to the display geometry.
+constexpr char kMp4[] =
+    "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"
+    "AAAAAAAACGlsc3Q=";
+// SHA-256 of each display-order frame of kMp4 as packed RGB, taken from the
+// frames OpenCV reads from the same clip through FFmpeg.
+constexpr const char* kMp4Frames[] = {
+    "829b4f36a39be9899699e3b893e521eaa218ab5b42f434b13447ada37742553b",
+    "4f9501d24b791076e2dd912c91fb3d80045cb469e9253bee93fa9adfc3710a9b",
+    "1e462f38e35688e27168b68676db441b29e2d12999b3ea19cb2ef8c9dbd10899",
+    "6c412bbb2529c9d13f21da05c576e64d26d3dd42bd94f72729db32dec70b03df",
+    "9b39b15f90ba84a7d9c8da5850eb08fc44f37fd4c00ba96c4e53caa53a91c35a",
+    "cfeaea925909a20c875f500b9f7ca91d39e2f6ef2e72a14a68327c465043435b",
+    "bcab5cac380f8efe1cfceadac466ea3bc0b8a21fc4ff80f0040c663b1a719312",
+    "48e55b3188b9f947671f598edb959c9d764835259b1b00010a2b5133352c64aa",
+    "d9d1da8320b65d66dcb0a1a497f3e9518749c2b7dc83a2e705bae1a89add2989",
+    "22b6a6103dde896585047319b148f81960c1f49a812342a44a1521df02b525a8",
+    "277bcbb340ad30036529e295b710610dad58fd4d4d30ff73169c812fef2ac48b",
+    "c8613c9e8118b505f1f6484fb891e6efbc8d276203302ac9014b28e699708472",
+    "6070a3b57f04ccc914c06ab1048d1863e9b81d37263736a396262b59ef55d94b",
+    "03c557c39329025eca9b18dafbff7d27cb2a0e26b8358038ae028d3be120694d",
+    "fa1b60c6b760cd5e4612f5af6609e468f5b61a4bfda1c0fda226742d99eaa02d",
+    "1801a398888261c3bed252279bcc67c8eea186b1a5ce15f98c78c1226252a4c6",
+};
 
 constexpr loom_serve_media_image_limits_t kLimits = {
     .compressed_bytes = 2048,
@@ -74,6 +132,33 @@ std::string DataUrl(const char* media_type, const char* encoded) {
 
 iree_string_view_t View(const std::string& value) {
   return iree_make_string_view(value.data(), value.size());
+}
+
+std::string Hex(const loom_serve_media_digest_t& digest) {
+  static const char kDigits[] = "0123456789abcdef";
+  std::string text;
+  for (const uint8_t byte : digest.bytes) {
+    text.push_back(kDigits[byte >> 4]);
+    text.push_back(kDigits[byte & 15]);
+  }
+  return text;
+}
+
+std::string PixelDigest(const std::vector<uint8_t>& pixels) {
+  loom_serve_media_digest_t digest;
+  loom_serve_media_digest_compute(
+      iree_make_const_byte_span(pixels.data(), pixels.size()), &digest);
+  return Hex(digest);
+}
+
+// One display-order frame of a base64 MP4 payload, kMp4 unless given.
+loom_serve_media_image_source_t Mp4Frame(
+    uint32_t frame, iree_string_view_t encoded = iree_make_cstring_view(kMp4)) {
+  return {
+      .value = encoded,
+      .format = LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4,
+      .frame = frame,
+  };
 }
 
 class ImageInput {
@@ -123,17 +208,35 @@ bool Available(loom_serve_media_image_format_t format, const std::string& url) {
   return false;
 }
 
+bool Mp4Available() {
+  if (loom_serve_media_image_codec(LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4)) {
+    return true;
+  }
+  loom_serve_media_video_info_t video;
+  IREE_EXPECT_STATUS_IS(
+      IREE_STATUS_UNIMPLEMENTED,
+      loom_serve_media_video_inspect(Mp4Frame(0), &kLimits,
+                                     iree_allocator_system(), &video));
+  EXPECT_EQ(video.frame_count, 0u);
+  EXPECT_EQ(video.payload.width, 0u);
+  return false;
+}
+
 TEST(ImageTest, RegistryMatchesBuildConfiguration) {
   const loom_serve_media_image_codec_t* const* codecs = nullptr;
   const size_t count = loom_serve_media_image_codecs(&codecs);
   EXPECT_EQ(count, LOOM_SERVE_IMAGE_INPUT + LOOM_SERVE_IMAGE_CODEC_PNG +
                        LOOM_SERVE_IMAGE_CODEC_JPEG +
                        LOOM_SERVE_IMAGE_CODEC_GIF +
-                       LOOM_SERVE_IMAGE_CODEC_WEBP);
+                       LOOM_SERVE_IMAGE_CODEC_WEBP +
+                       LOOM_SERVE_VIDEO_CODEC_H264);
   for (size_t i = 0; i < count; ++i) {
     EXPECT_EQ(loom_serve_media_image_codec(codecs[i]->format), codecs[i]);
-    EXPECT_TRUE(
-        iree_string_view_starts_with(codecs[i]->mime_type, IREE_SV("image/")));
+    const bool is_container =
+        codecs[i]->format == LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4;
+    EXPECT_TRUE(iree_string_view_starts_with(
+        codecs[i]->mime_type,
+        is_container ? IREE_SV("video/") : IREE_SV("image/")));
     for (size_t j = i + 1; j < count; ++j) {
       EXPECT_NE(codecs[i]->format, codecs[j]->format);
     }
@@ -629,6 +732,239 @@ TEST(ImageTest, OwnsInspectedBytesAfterTransportReuse) {
   EXPECT_TRUE(loom_serve_media_digest_equal(&identity, &image.info().digest));
   EXPECT_EQ(pixels, (std::vector<uint8_t>{255, 0, 0, 0, 255, 0, 0, 0, 255, 255,
                                           255, 255}));
+}
+
+TEST(ImageTest, InspectsContainerOnceForEveryFrame) {
+  if (!Mp4Available()) {
+    return;
+  }
+  loom_serve_media_video_info_t video;
+  IREE_ASSERT_OK(loom_serve_media_video_inspect(
+      Mp4Frame(0), &kLimits, iree_allocator_system(), &video));
+  EXPECT_EQ(video.frame_count, IREE_ARRAYSIZE(kMp4Frames));
+  EXPECT_EQ(video.frame_rate, 6.0);
+  EXPECT_EQ(video.payload.format, LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4);
+  EXPECT_EQ(video.payload.pixel_format,
+            LOOM_SERVE_MEDIA_IMAGE_PIXEL_FORMAT_RGB8);
+  EXPECT_EQ(video.payload.width, 36u);
+  EXPECT_EQ(video.payload.height, 28u);
+  EXPECT_EQ(video.payload.display_width, 36u);
+  EXPECT_EQ(video.payload.display_height, 28u);
+  EXPECT_EQ(video.payload.orientation, 1u);
+  EXPECT_EQ(video.payload.compressed_length, 1694u);
+  EXPECT_EQ(video.payload.pixel_length, 36u * 28u * 3u);
+
+  // Every frame has its own identity, and none of them is the payload's.
+  std::vector<std::string> identities = {Hex(video.payload.digest)};
+  for (uint32_t frame = 0; frame < video.frame_count; ++frame) {
+    SCOPED_TRACE(frame);
+    loom_serve_media_image_info_t derived;
+    IREE_ASSERT_OK(loom_serve_media_video_frame_info(&video, frame, &derived));
+    loom_serve_media_image_info_t inspected;
+    IREE_ASSERT_OK(loom_serve_media_image_inspect(
+        Mp4Frame(frame), &kLimits, iree_allocator_system(), &inspected));
+    EXPECT_EQ(derived.frame, frame);
+    EXPECT_EQ(inspected.frame, frame);
+    EXPECT_EQ(inspected.width, derived.width);
+    EXPECT_EQ(inspected.height, derived.height);
+    EXPECT_EQ(inspected.pixel_length, derived.pixel_length);
+    EXPECT_TRUE(
+        loom_serve_media_digest_equal(&inspected.digest, &derived.digest));
+    identities.push_back(Hex(derived.digest));
+  }
+  std::sort(identities.begin(), identities.end());
+  EXPECT_EQ(std::adjacent_find(identities.begin(), identities.end()),
+            identities.end());
+
+  loom_serve_media_image_info_t info;
+  IREE_EXPECT_STATUS_IS(
+      IREE_STATUS_INVALID_ARGUMENT,
+      loom_serve_media_video_frame_info(&video, video.frame_count, &info));
+  EXPECT_EQ(info.width, 0u);
+  IREE_EXPECT_STATUS_IS(
+      IREE_STATUS_INVALID_ARGUMENT,
+      loom_serve_media_image_inspect(Mp4Frame(video.frame_count), &kLimits,
+                                     iree_allocator_system(), &info));
+  EXPECT_EQ(info.width, 0u);
+}
+
+TEST(ImageTest, DecodesBorrowedContainerFramesInOnePass) {
+  if (!Mp4Available()) {
+    return;
+  }
+  loom_serve_media_video_info_t video;
+  IREE_ASSERT_OK(loom_serve_media_video_inspect(
+      Mp4Frame(0), &kLimits, iree_allocator_system(), &video));
+  ASSERT_EQ(video.frame_count, IREE_ARRAYSIZE(kMp4Frames));
+  // One input owns the compressed payload and the other frames borrow it, the
+  // way a request holds a clip.
+  std::vector<loom_serve_media_image_input_t> storage(video.frame_count);
+  IREE_ASSERT_OK(loom_serve_media_image_input_initialize(
+      Mp4Frame(0), &kLimits, iree_allocator_system(), &storage[0]));
+  for (uint32_t frame = 1; frame < video.frame_count; ++frame) {
+    loom_serve_media_image_info_t info;
+    IREE_ASSERT_OK(loom_serve_media_video_frame_info(&video, frame, &info));
+    loom_serve_media_image_input_borrow(&storage[0], &info, &storage[frame]);
+    EXPECT_EQ(storage[frame].allocation, nullptr);
+    EXPECT_EQ(storage[frame].encoded.data, storage[0].encoded.data);
+  }
+  // A cohort names frames by index, so it need not list them in display order.
+  std::vector<const loom_serve_media_image_input_t*> inputs;
+  std::vector<std::vector<uint8_t>> buffers;
+  for (uint32_t frame = video.frame_count; frame-- > 0;) {
+    inputs.push_back(&storage[frame]);
+    buffers.emplace_back(storage[frame].info.pixel_length);
+  }
+  std::vector<iree_byte_span_t> destinations;
+  for (auto& buffer : buffers) {
+    destinations.push_back(iree_make_byte_span(buffer.data(), buffer.size()));
+  }
+  std::vector<iree_status_t> statuses(inputs.size());
+  IREE_ASSERT_OK(loom_serve_media_image_decode_batch(
+      inputs.size(), inputs.data(), destinations.data(),
+      iree_allocator_system(), statuses.data()));
+  for (size_t i = 0; i < inputs.size(); ++i) {
+    SCOPED_TRACE(inputs[i]->info.frame);
+    IREE_EXPECT_OK(statuses[i]);
+    EXPECT_EQ(PixelDigest(buffers[i]), kMp4Frames[inputs[i]->info.frame]);
+  }
+  for (auto& input : storage) {
+    loom_serve_media_image_input_deinitialize(&input);
+  }
+}
+
+TEST(ImageTest, ContainerCohortMixesPayloadCopiesAndIsolatesDestinationErrors) {
+  if (!Mp4Available()) {
+    return;
+  }
+  // Two independently opened frames hold separate copies of the payload. One
+  // borrower repeats its owner's frame; the other has a short destination.
+  loom_serve_media_image_input_t storage[4] = {};
+  IREE_ASSERT_OK(loom_serve_media_image_input_initialize(
+      Mp4Frame(11), &kLimits, iree_allocator_system(), &storage[0]));
+  IREE_ASSERT_OK(loom_serve_media_image_input_initialize(
+      Mp4Frame(3), &kLimits, iree_allocator_system(), &storage[1]));
+  EXPECT_NE(storage[0].encoded.data, storage[1].encoded.data);
+  loom_serve_media_image_input_borrow(&storage[0], &storage[0].info,
+                                      &storage[2]);
+  loom_serve_media_image_input_borrow(&storage[1], &storage[1].info,
+                                      &storage[3]);
+  std::vector<std::vector<uint8_t>> buffers(
+      IREE_ARRAYSIZE(storage),
+      std::vector<uint8_t>(storage[0].info.pixel_length, 0x5a));
+  buffers[3].pop_back();
+  const loom_serve_media_image_input_t* inputs[IREE_ARRAYSIZE(storage)];
+  iree_byte_span_t destinations[IREE_ARRAYSIZE(storage)];
+  for (size_t i = 0; i < IREE_ARRAYSIZE(storage); ++i) {
+    inputs[i] = &storage[i];
+    destinations[i] = iree_make_byte_span(buffers[i].data(), buffers[i].size());
+  }
+  iree_status_t statuses[IREE_ARRAYSIZE(storage)];
+  IREE_ASSERT_OK(loom_serve_media_image_decode_batch(
+      IREE_ARRAYSIZE(storage), inputs, destinations, iree_allocator_system(),
+      statuses));
+  IREE_EXPECT_OK(statuses[0]);
+  IREE_EXPECT_OK(statuses[1]);
+  IREE_EXPECT_OK(statuses[2]);
+  EXPECT_EQ(PixelDigest(buffers[0]), kMp4Frames[11]);
+  EXPECT_EQ(PixelDigest(buffers[1]), kMp4Frames[3]);
+  EXPECT_EQ(PixelDigest(buffers[2]), kMp4Frames[11]);
+  IREE_EXPECT_STATUS_IS(IREE_STATUS_INVALID_ARGUMENT, statuses[3]);
+  EXPECT_EQ(buffers[3], std::vector<uint8_t>(buffers[3].size(), 0x5a));
+  for (auto& input : storage) {
+    loom_serve_media_image_input_deinitialize(&input);
+  }
+}
+
+TEST(ImageTest, KeepsContainersApartFromStillImages) {
+  // A container is named by its format, never by a data URL.
+  const std::string url = DataUrl("video/mp4", kMp4);
+  loom_serve_media_image_info_t info;
+  IREE_EXPECT_STATUS_IS(
+      IREE_STATUS_INVALID_ARGUMENT,
+      loom_serve_media_image_inspect(
+          loom_serve_media_image_source_from_data_url(View(url)), &kLimits,
+          iree_allocator_system(), &info));
+  EXPECT_EQ(info.width, 0u);
+
+  const std::string pam = DataUrl("image/x-portable-arbitrarymap", kPam);
+  if (!Available(LOOM_SERVE_MEDIA_IMAGE_FORMAT_PAM, pam)) {
+    return;
+  }
+  auto still = loom_serve_media_image_source_from_data_url(View(pam));
+  loom_serve_media_video_info_t video;
+  IREE_EXPECT_STATUS_IS(
+      IREE_STATUS_INVALID_ARGUMENT,
+      loom_serve_media_video_inspect(still, &kLimits, iree_allocator_system(),
+                                     &video));
+  EXPECT_EQ(video.frame_count, 0u);
+  EXPECT_EQ(video.payload.width, 0u);
+  still.frame = 1;
+  IREE_EXPECT_STATUS_IS(
+      IREE_STATUS_INVALID_ARGUMENT,
+      loom_serve_media_image_inspect(still, &kLimits, iree_allocator_system(),
+                                     &info));
+  EXPECT_EQ(info.width, 0u);
+}
+
+TEST(ImageTest, RejectsDamagedContainerForEveryFrame) {
+  if (!Mp4Available()) {
+    return;
+  }
+  // The movie box follows the media data, so half a payload has no tables.
+  std::string truncated = kMp4;
+  truncated.resize(truncated.size() / 8 * 4);
+  loom_serve_media_video_info_t video;
+  IREE_EXPECT_STATUS_IS(
+      IREE_STATUS_INVALID_ARGUMENT,
+      loom_serve_media_video_inspect(Mp4Frame(0, View(truncated)), &kLimits,
+                                     iree_allocator_system(), &video));
+  EXPECT_EQ(video.frame_count, 0u);
+
+  // The first sample opens the media data with the length of its first NAL
+  // unit. A length beyond the sample passes structural inspection, so
+  // realization owns the error and reports it for every frame of the payload.
+  std::vector<uint8_t> compressed(iree_base64_decoded_size(IREE_SV(kMp4)));
+  size_t written = 0;
+  IREE_ASSERT_OK(iree_base64_decode(
+      IREE_SV(kMp4), iree_make_byte_span(compressed.data(), compressed.size()),
+      &written));
+  compressed.resize(written);
+  const uint8_t mdat_type[] = {'m', 'd', 'a', 't'};
+  const auto mdat = std::search(compressed.begin(), compressed.end(),
+                                std::begin(mdat_type), std::end(mdat_type));
+  ASSERT_GE(compressed.end() - mdat, 8);
+  std::fill(mdat + 4, mdat + 8, 0xff);
+  std::string damaged(iree_base64_encoded_size(compressed.size()), '\0');
+  IREE_ASSERT_OK(iree_base64_encode(
+      iree_make_const_byte_span(compressed.data(), compressed.size()),
+      iree_make_mutable_string_view(damaged.data(), damaged.size()), &written));
+  damaged.resize(written);
+
+  IREE_ASSERT_OK(loom_serve_media_video_inspect(
+      Mp4Frame(0, View(damaged)), &kLimits, iree_allocator_system(), &video));
+  loom_serve_media_image_input_t storage[2] = {};
+  IREE_ASSERT_OK(loom_serve_media_image_input_initialize(
+      Mp4Frame(0, View(damaged)), &kLimits, iree_allocator_system(),
+      &storage[0]));
+  loom_serve_media_image_info_t last;
+  IREE_ASSERT_OK(loom_serve_media_video_frame_info(
+      &video, video.frame_count - 1, &last));
+  loom_serve_media_image_input_borrow(&storage[0], &last, &storage[1]);
+  std::vector<uint8_t> pixels(storage[0].info.pixel_length * 2);
+  const loom_serve_media_image_input_t* inputs[] = {&storage[0], &storage[1]};
+  const iree_byte_span_t destinations[] = {
+      iree_make_byte_span(pixels.data(), pixels.size() / 2),
+      iree_make_byte_span(pixels.data() + pixels.size() / 2,
+                          pixels.size() / 2)};
+  iree_status_t statuses[2];
+  IREE_ASSERT_OK(loom_serve_media_image_decode_batch(
+      2, inputs, destinations, iree_allocator_system(), statuses));
+  IREE_EXPECT_STATUS_IS(IREE_STATUS_INVALID_ARGUMENT, statuses[0]);
+  IREE_EXPECT_STATUS_IS(IREE_STATUS_INVALID_ARGUMENT, statuses[1]);
+  for (auto& input : storage) {
+    loom_serve_media_image_input_deinitialize(&input);
+  }
 }
 
 }  // namespace

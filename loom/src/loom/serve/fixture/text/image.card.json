@@ -84,7 +84,10 @@
           "config": {
             "fixture.card": true,
             "fixture.bias_delta": 0,
-            "llm.verification_stops": 4
+            "llm.verification_stops": 4,
+            "llm.video_sample_fps": 1,
+            "llm.video_min_frames": 2,
+            "llm.video_max_frames": 2
           },
           "parameters": {
             "model": {

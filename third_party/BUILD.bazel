@@ -238,6 +238,17 @@ alias(
 
 filegroup(name = "empty_audio_codec")
 
+alias(
+    name = "edge264",
+    actual = select({
+        "//loom/config/serve:h264": "@edge264//:decoder",
+        "//conditions:default": ":empty_video_codec",
+    }),
+    visibility = [":loom_users"],
+)
+
+filegroup(name = "empty_video_codec")
+
 filegroup(
     name = "empty_hsa_runtime_headers",
 )

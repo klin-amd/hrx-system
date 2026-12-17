@@ -599,8 +599,41 @@ clip and do not resample the selected sequence.
 Each frame counts toward the source-declared image input limit and uses the
 existing compressed-byte and geometry bounds. The model policy owns temporal
 grouping, spatial resizing, timestamp tokens, and positional encoding. Remote
-URLs, MP4/WebM containers, and other media-I/O options are rejected. Frame input
-uses the JPEG codec and requires no video-container decoder.
+URLs, containers other than MP4, and other media-I/O options are rejected. Frame
+input uses the JPEG codec and requires no video-container decoder.
+
+A build with the H.264 video codec also accepts one MP4 clip per `video_url`
+when the package declares frame sampling:
+
+```json
+{"type": "video_url", "video_url": {
+  "url": "data:video/mp4;base64,<MP4-base64>"
+}}
+```
+
+The server selects the frames the way vLLM's Qwen3-VL video loader does. With
+`total` frames in the clip at `rate` frames per second, the count is
+`total / rate * fps` rounded down, raised to the package minimum, then lowered
+to the package maximum and to `total`. The selected frames are evenly spread
+from the first frame through the last; a position halfway between two frames
+takes the even one. Each frame's timestamp is its display index divided by
+`rate`. `fps` is the rate the package declares, and `media_io_kwargs.video.fps`
+replaces it for the clips of that request. `frames_indices` names
+client-selected frames and is rejected with a clip. `num_frames: -1`,
+`total_num_frames`, `duration`, and `do_sample_frames: false` are accepted and
+change nothing. The 32-frame default does not apply; every selected frame counts
+toward the image input limit, and a clip that selects more is rejected. The
+compressed-byte bound applies to the clip and the geometry bounds to its
+picture.
+
+A clip holds one H.264 video track of progressive 8-bit 4:2:0 pictures with a
+constant frame duration and no rotation. An edit list may only drop the first
+composition offset. Other streams and damaged clips are rejected; nothing is
+concealed. Pixels convert to RGB as limited-range BT.601, whatever the stream
+signals. Unlike vLLM, the requested rate has no 30 frames-per-second ceiling
+and a clip without a frame rate is rejected. A package without declared
+sampling rejects clips with 400 and still accepts JPEG sequences; a build
+without the video codec answers 501.
 
 ### Retained conversations
 

@@ -1016,6 +1016,22 @@ Disabled formats return an explicit error; other serving modalities do not
 depend on codec availability. Other operating systems exclude image providers
 by default.
 
+### Serving video inputs
+
+A video supplied as a `data:video/jpeg;base64` frame sequence needs only the
+JPEG provider. MP4 video with one H.264 track is an optional provider that is
+off by default and available on Linux. It uses the pinned edge264 decoder; no
+system media library is required:
+
+```bash
+iree-bazel-configure -DLOOM_SERVE_VIDEO_CODECS=h264
+iree-cmake-configure -DLOOM_SERVE_VIDEO_CODECS=h264
+```
+
+The native Bazel spelling is `--//loom/config/serve:video_codecs=h264`. The
+provider requires image input; a build without it returns an explicit error
+for MP4 video and keeps frame sequences.
+
 ### Serving audio inputs
 
 WAV, MP3, and FLAC transcription inputs are enabled by default on Linux, macOS,

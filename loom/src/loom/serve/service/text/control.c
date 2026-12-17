@@ -173,6 +173,7 @@ iree_status_t loom_serve_text_control_initialize(
     IREE_RETURN_IF_ERROR(loom_serve_text_chat_policy_initialize(
         source->environment, control->program, source->options,
         &control->chat_policy));
+    control->chat_policy.video = source->video_sampling;
   }
   const iree_vm_signature_type_t buffer = {
       .kind = IREE_VM_SIGNATURE_TYPE_KIND_REF,

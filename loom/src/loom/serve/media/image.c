@@ -124,14 +124,23 @@ static iree_status_t loom_serve_media_image_source_decode(
   return status;
 }
 
-static iree_status_t loom_serve_media_image_inspect_compressed(
+// Inspects the whole payload. |out_info| describes frame zero with the digest
+// of the payload; a container payload reports a nonzero |out_frame_count|.
+static iree_status_t loom_serve_media_image_inspect_payload(
     const loom_serve_media_compressed_image_t* compressed,
     const loom_serve_media_image_limits_t* limits,
-    loom_serve_media_image_info_t* out_info) {
+    loom_serve_media_image_info_t* out_info, uint32_t* out_frame_count,
+    double* out_frame_rate) {
   memset(out_info, 0, sizeof(*out_info));
+  *out_frame_count = 0;
+  *out_frame_rate = 0.0;
   const loom_serve_media_image_codec_t* codec =
       loom_serve_media_image_codec(compressed->format);
   if (!codec) {
+    if (compressed->format == LOOM_SERVE_MEDIA_IMAGE_FORMAT_MP4) {
+      return iree_make_status(IREE_STATUS_UNIMPLEMENTED,
+                              "MP4 video input is disabled in this build");
+    }
     return iree_make_status(IREE_STATUS_UNIMPLEMENTED,
                             "image codec is disabled in this build");
   }
@@ -167,7 +176,48 @@ static iree_status_t loom_serve_media_image_inspect_compressed(
     out_info->pixel_length =
         (iree_host_size_t)pixel_count * out_info->pixel_format;
     loom_serve_media_digest_compute(compressed->data, &out_info->digest);
+    *out_frame_count = inspection.frame_count;
+    *out_frame_rate = inspection.frame_rate;
   } else {
+    memset(out_info, 0, sizeof(*out_info));
+  }
+  return status;
+}
+
+// Turns the payload info into the info of one frame. A still image has only
+// frame zero and keeps the payload digest.
+static iree_status_t loom_serve_media_image_select_frame(
+    uint32_t frame_count, uint32_t frame, loom_serve_media_image_info_t* info) {
+  if (!frame_count) {
+    if (frame) {
+      return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                              "a still image has no frame %" PRIu32, frame);
+    }
+    return iree_ok_status();
+  }
+  if (frame >= frame_count) {
+    return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                            "video frame %" PRIu32 " is outside its %" PRIu32
+                            " frames",
+                            frame, frame_count);
+  }
+  const loom_serve_media_digest_t payload_digest = info->digest;
+  loom_serve_media_digest_derive(&payload_digest, frame, &info->digest);
+  info->frame = frame;
+  return iree_ok_status();
+}
+
+static iree_status_t loom_serve_media_image_inspect_compressed(
+    const loom_serve_media_compressed_image_t* compressed, uint32_t frame,
+    const loom_serve_media_image_limits_t* limits,
+    loom_serve_media_image_info_t* out_info) {
+  uint32_t frame_count = 0;
+  double frame_rate = 0.0;
+  IREE_RETURN_IF_ERROR(loom_serve_media_image_inspect_payload(
+      compressed, limits, out_info, &frame_count, &frame_rate));
+  iree_status_t status =
+      loom_serve_media_image_select_frame(frame_count, frame, out_info);
+  if (!iree_status_is_ok(status)) {
     memset(out_info, 0, sizeof(*out_info));
   }
   return status;
@@ -181,9 +231,43 @@ iree_status_t loom_serve_media_image_inspect(
   loom_serve_media_compressed_image_t compressed;
   IREE_RETURN_IF_ERROR(loom_serve_media_image_source_decode(
       source, limits->compressed_bytes, host_allocator, &compressed));
-  iree_status_t status =
-      loom_serve_media_image_inspect_compressed(&compressed, limits, out_info);
+  iree_status_t status = loom_serve_media_image_inspect_compressed(
+      &compressed, source.frame, limits, out_info);
   loom_serve_media_compressed_image_deinitialize(&compressed);
+  return status;
+}
+
+iree_status_t loom_serve_media_video_inspect(
+    loom_serve_media_image_source_t source,
+    const loom_serve_media_image_limits_t* limits,
+    iree_allocator_t host_allocator, loom_serve_media_video_info_t* out_video) {
+  memset(out_video, 0, sizeof(*out_video));
+  loom_serve_media_compressed_image_t compressed;
+  IREE_RETURN_IF_ERROR(loom_serve_media_image_source_decode(
+      source, limits->compressed_bytes, host_allocator, &compressed));
+  iree_status_t status = loom_serve_media_image_inspect_payload(
+      &compressed, limits, &out_video->payload, &out_video->frame_count,
+      &out_video->frame_rate);
+  loom_serve_media_compressed_image_deinitialize(&compressed);
+  if (iree_status_is_ok(status) && !out_video->frame_count) {
+    status = iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                              "a still image is not a video container");
+  }
+  if (!iree_status_is_ok(status)) {
+    memset(out_video, 0, sizeof(*out_video));
+  }
+  return status;
+}
+
+iree_status_t loom_serve_media_video_frame_info(
+    const loom_serve_media_video_info_t* video, uint32_t frame,
+    loom_serve_media_image_info_t* out_info) {
+  *out_info = video->payload;
+  iree_status_t status =
+      loom_serve_media_image_select_frame(video->frame_count, frame, out_info);
+  if (!iree_status_is_ok(status)) {
+    memset(out_info, 0, sizeof(*out_info));
+  }
   return status;
 }
 
@@ -197,7 +281,7 @@ iree_status_t loom_serve_media_image_input_initialize(
   IREE_RETURN_IF_ERROR(loom_serve_media_image_source_decode(
       source, limits->compressed_bytes, host_allocator, &compressed));
   iree_status_t status = loom_serve_media_image_inspect_compressed(
-      &compressed, limits, &out_input->info);
+      &compressed, source.frame, limits, &out_input->info);
   if (iree_status_is_ok(status)) {
     out_input->encoded = compressed.data;
     out_input->host_allocator = host_allocator;
@@ -207,6 +291,17 @@ iree_status_t loom_serve_media_image_input_initialize(
     loom_serve_media_compressed_image_deinitialize(&compressed);
   }
   return status;
+}
+
+void loom_serve_media_image_input_borrow(
+    const loom_serve_media_image_input_t* owner,
+    const loom_serve_media_image_info_t* info,
+    loom_serve_media_image_input_t* out_input) {
+  *out_input = (loom_serve_media_image_input_t){
+      .info = *info,
+      .encoded = owner->encoded,
+      .host_allocator = owner->host_allocator,
+  };
 }
 
 void loom_serve_media_image_input_deinitialize(

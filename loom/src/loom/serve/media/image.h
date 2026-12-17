@@ -16,20 +16,35 @@ extern "C" {
 
 // Borrowed transport input. A video sequence supplies individual base64 slices
 // with a known format; ordinary image inputs supply complete data URLs. Neither
-// form requires copying or synthesizing a URL before bounded inspection.
+// form requires copying or synthesizing a URL before bounded inspection. A
+// container video supplies its whole base64 payload with the container format
+// and selects one frame; a data URL never selects a container.
 typedef struct loom_serve_media_image_source_t {
   // Raw JSON string contents, excluding quotes and retaining JSON escapes.
   iree_string_view_t value;
   // Declared format for bare base64, or zero to read it from a data URL.
   loom_serve_media_image_format_t format;
+  // Display-order frame of a container payload; must be zero for a still.
+  uint32_t frame;
 } loom_serve_media_image_source_t;
 
 static inline loom_serve_media_image_source_t
 loom_serve_media_image_source_from_data_url(iree_string_view_t value) {
-  loom_serve_media_image_source_t source = {value,
-                                            (loom_serve_media_image_format_t)0};
+  loom_serve_media_image_source_t source = {
+      value, (loom_serve_media_image_format_t)0, 0};
   return source;
 }
+
+// Structurally inspected container payload. Every frame shares the geometry.
+typedef struct loom_serve_media_video_info_t {
+  // Frame-independent geometry and the digest of the whole payload. This is
+  // not the info of any frame; loom_serve_media_video_frame_info derives one.
+  loom_serve_media_image_info_t payload;
+  // Number of frames in display order.
+  uint32_t frame_count;
+  // Constant frame rate in frames per second.
+  double frame_rate;
+} loom_serve_media_video_info_t;
 
 // Immutable inspected compressed input. The owner can collect a cohort before
 // decoding and release each compressed payload immediately after realization.
@@ -42,7 +57,8 @@ typedef struct loom_serve_media_image_input_t {
   iree_const_byte_span_t encoded;
   // Allocator owning allocation.
   iree_allocator_t host_allocator;
-  // Owned transport-decoding storage.
+  // Owned transport-decoding storage; NULL when encoded is borrowed from
+  // another input.
   uint8_t* allocation;
   // Retained allocation size, including transport decoding slack, for budgets.
   iree_host_size_t allocation_size;
@@ -53,6 +69,16 @@ iree_status_t loom_serve_media_image_input_initialize(
     loom_serve_media_image_source_t source,
     const loom_serve_media_image_limits_t* limits,
     iree_allocator_t host_allocator, loom_serve_media_image_input_t* out_input);
+
+// Opens another frame of the container payload already held by |owner|
+// without a second copy of the compressed bytes. |info| is the frame's info as
+// loom_serve_media_video_frame_info reports it. The result borrows the payload:
+// |owner| must outlive it, and both must be decoded in the same batch for the
+// payload to be decoded once.
+void loom_serve_media_image_input_borrow(
+    const loom_serve_media_image_input_t* owner,
+    const loom_serve_media_image_info_t* info,
+    loom_serve_media_image_input_t* out_input);
 
 // Releases compressed storage; zero-initialized inputs are accepted.
 void loom_serve_media_image_input_deinitialize(
@@ -78,6 +104,21 @@ iree_status_t loom_serve_media_image_inspect(
     loom_serve_media_image_source_t source,
     const loom_serve_media_image_limits_t* limits,
     iree_allocator_t host_allocator, loom_serve_media_image_info_t* out_info);
+
+// Inspects one borrowed container payload once for all of its frames; the
+// frame of |source| is ignored. The payload is checked against the same bounds
+// as an image. A still format is rejected. Failure zeros |out_video|.
+iree_status_t loom_serve_media_video_inspect(
+    loom_serve_media_image_source_t source,
+    const loom_serve_media_image_limits_t* limits,
+    iree_allocator_t host_allocator, loom_serve_media_video_info_t* out_video);
+
+// Reports the info of one frame of an inspected container payload: exactly
+// what loom_serve_media_image_inspect reports for the same payload and frame.
+// Failure zeros |out_info|.
+iree_status_t loom_serve_media_video_frame_info(
+    const loom_serve_media_video_info_t* video, uint32_t frame,
+    loom_serve_media_image_info_t* out_info);
 
 #ifdef __cplusplus
 }  // extern "C"

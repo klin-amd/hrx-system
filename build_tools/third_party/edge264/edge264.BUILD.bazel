@@ -1,0 +1,32 @@
+# Copyright 2026 The IREE Authors
+#
+# Licensed under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+# H.264 decoding only. src/edge264.c is the single translation unit and
+# includes the other sources; one build of it serves every CPU, without the
+# per-microarchitecture variants of the upstream Makefile.
+cc_library(
+    name = "decoder",
+    srcs = ["src/edge264.c"],
+    hdrs = ["edge264.h"],
+    # The pinned decoder owns its implementation warning policy.
+    copts = [
+        "-std=gnu11",
+        "-flax-vector-conversions",
+        "-w",
+    ],
+    includes = ["."],
+    linkopts = ["-pthread"],
+    textual_hdrs = glob(
+        [
+            "src/*.c",
+            "src/*.h",
+        ],
+        exclude = ["src/edge264.c"],
+    ),
+    visibility = ["//visibility:public"],
+)

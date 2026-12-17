@@ -66,6 +66,14 @@ http_archive(
 )
 
 http_archive(
+    name = "edge264",
+    build_file = "//build_tools/third_party/edge264:edge264.BUILD.bazel",
+    sha256 = "9eb4593023aa59e3967e3d06de0edba2a4d0710a9d11af7c6af3a700704fcfd2",
+    strip_prefix = "edge264-9cd446edbebfcba9f5cae53e3a9452f231d67972",
+    url = "https://github.com/tvlabs/edge264/archive/9cd446edbebfcba9f5cae53e3a9452f231d67972.tar.gz",
+)
+
+http_archive(
     name = "giflib",
     build_file = "//build_tools/third_party/giflib:giflib.BUILD.bazel",
     patch_args = ["-p1"],

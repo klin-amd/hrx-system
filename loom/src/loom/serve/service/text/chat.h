@@ -51,6 +51,9 @@ typedef struct loom_serve_text_chat_policy_t {
     // Per-image compressed-byte and encoded-geometry bounds.
     loom_serve_media_image_limits_t limits;
   } images;
+  // Sampling of video containers, set by the owner after initialization from
+  // the package contract. A zero frame_rate rejects containers.
+  loom_serve_text_video_sampling_t video;
   // True when chat_begin returns a third buffer for this request. The same
   // read-only buffer is the final argument to each chat_message and chat_end.
   bool has_render_context;

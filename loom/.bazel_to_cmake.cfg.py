@@ -141,6 +141,7 @@ _LOOM_CONFIG_CMAKE_OPTIONS = {
     "//loom/config/serve:audio_decoding": "LOOM_SERVE_AUDIO_DECODING",
     "//loom/config/serve:flac": "LOOM_SERVE_AUDIO_CODEC_FLAC",
     "//loom/config/serve:gif": "LOOM_SERVE_IMAGE_CODEC_GIF",
+    "//loom/config/serve:h264": "LOOM_SERVE_VIDEO_CODEC_H264",
     "//loom/config/serve:image_input_enabled": all_of(
         "LOOM_BUILD", "LOOM_SERVE_IMAGE_INPUT"
     ),
