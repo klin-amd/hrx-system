@@ -373,6 +373,13 @@ iree_status_t loom_serve_text_load_allocate(
     loom_serve_text_load_wake_fn_t wake, void* user_data,
     iree_allocator_t host_allocator, loom_serve_text_load_t** out_load) {
   *out_load = NULL;
+  if (options->gemma4_replay_stride &&
+      (options->gemma4_replay_stride > 2 || options->draft_depth ||
+       options->mode != LOOM_SERVE_TEXT_MODE_GENERATE)) {
+    return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                            "Gemma 4 replay requires undrafted text generation "
+                            "and a source stride of one or two");
+  }
   if ((options->mode != LOOM_SERVE_TEXT_MODE_GENERATE &&
        options->mode != LOOM_SERVE_TEXT_MODE_ENCODE) ||
       (options->mode == LOOM_SERVE_TEXT_MODE_ENCODE &&
@@ -455,6 +462,7 @@ iree_status_t loom_serve_text_load_allocate(
     model->transfer = loom_runtime_device_transfer_queue(device);
     model->row_count = options->row_count;
     model->draft_depth = options->draft_depth;
+    model->gemma4_replay_stride = options->gemma4_replay_stride;
     model->command_mode = loom_runtime_device_command_mode(device);
     loom_serve_text_state_initialize(options, host_allocator, &model->state);
     load->host = loom_runtime_device_host(device);

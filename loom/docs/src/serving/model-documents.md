@@ -363,6 +363,7 @@ Native serving fields are:
 | `context_capacity` | `16384` | Per-row logical context limit in token positions, fitting a positive signed 32-bit count. The source validates the model's supported context window. |
 | `prefill_capacity` | `512` | Maximum tokens admitted to one submission across all active rows. Longer prompts span multiple submissions. |
 | `checkpoint_capacity` | `0` | Explicit pinned endpoint slots, independent of execution rows. |
+| `gemma4_replay_stride` | `0` | Set only for undrafted, KV-only Gemma 4 text packages that omit the empty thought channel in assistant history. Use the package's source position units per token (`1` or `2`). The server replays the answer from a verified four-token boundary and still checks the full conversation. Leave at `0` for exact transcript matching or if the package does not guarantee that earlier KV positions can be reused. |
 | `session_cache_capacity` | automatic | Evictable idle histories beyond resident rows. An explicit count is exact; zero disables this cache. Nonzero counts also reserve one admission-exchange endpoint. |
 | `prefix_cache_capacity` | automatic | Evictable exact intermediate-prefix endpoints. An explicit count is exact; zero disables capture. |
 | `cache_target_bytes` | automatic | Soft sizing target for additional initial cache storage. Omission uses 2 GiB, reduced to 1/16 of a configured shared physical-memory budget. Zero disables automatic counts without changing explicit counts. |

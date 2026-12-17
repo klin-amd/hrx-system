@@ -687,6 +687,17 @@ TEST_F(ConfigurationTest, MissingDefinitionNamesTheRequiredObject) {
   }
 }
 
+TEST_F(ConfigurationTest, GemmaReplayIsOptInAndBoundsSourceStride) {
+  IREE_ASSERT_OK(Parse(Text()));
+  EXPECT_EQ(model_.text.gemma4_replay_stride, 0u);
+  IREE_ASSERT_OK(Parse(Text(R"(,"gemma4_replay_stride":1)")));
+  EXPECT_EQ(model_.text.gemma4_replay_stride, 1u);
+  IREE_ASSERT_OK(Parse(Text(R"(,"gemma4_replay_stride":2)")));
+  EXPECT_EQ(model_.text.gemma4_replay_stride, 2u);
+  IREE_EXPECT_STATUS_IS(IREE_STATUS_INVALID_ARGUMENT,
+                        Parse(Text(R"(,"gemma4_replay_stride":3)")));
+}
+
 TEST_F(ConfigurationTest,
        TextDefaultsAndSpecializationsRemainModelIndependent) {
   IREE_ASSERT_OK(Parse(Text()));

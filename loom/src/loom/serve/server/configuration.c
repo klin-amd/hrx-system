@@ -264,6 +264,7 @@ typedef enum loom_serve_model_definition_field_e {
   DEFINITION_CONTEXT_CAPACITY,
   DEFINITION_PREFILL_CAPACITY,
   DEFINITION_CHECKPOINT_CAPACITY,
+  DEFINITION_GEMMA4_REPLAY_STRIDE,
   DEFINITION_PENDING_REQUESTS,
   DEFINITION_MAX_TOKENS,
   DEFINITION_DRAFT_DEPTH,
@@ -330,6 +331,9 @@ static iree_status_t loom_serve_model_configuration_text(
   IREE_RETURN_IF_ERROR(loom_serve_model_configuration_size(
       &fields[DEFINITION_CHECKPOINT_CAPACITY], 0, INT32_MAX,
       &text->checkpoint_capacity));
+  IREE_RETURN_IF_ERROR(loom_serve_model_configuration_size(
+      &fields[DEFINITION_GEMMA4_REPLAY_STRIDE], 0, 2,
+      &text->gemma4_replay_stride));
   IREE_RETURN_IF_ERROR(loom_serve_model_configuration_size(
       &fields[DEFINITION_SESSION_CACHE_CAPACITY], 0, INT32_MAX - 1,
       &text->session_cache_capacity));
@@ -441,6 +445,10 @@ static iree_status_t loom_serve_model_configuration_definition_parse(
       [DEFINITION_CHECKPOINT_CAPACITY] = {"checkpoint_capacity",
                                           IREE_JSON_VALUE_TYPE_NUMBER,
                                           .kinds = retained_kinds},
+      [DEFINITION_GEMMA4_REPLAY_STRIDE] = {"gemma4_replay_stride",
+                                           IREE_JSON_VALUE_TYPE_NUMBER,
+                                           .kinds =
+                                               (1u << LOOM_SERVICE_KIND_TEXT)},
       [DEFINITION_PENDING_REQUESTS] = {"pending_requests",
                                        IREE_JSON_VALUE_TYPE_NUMBER},
       [DEFINITION_MAX_TOKENS] = {"max_tokens", IREE_JSON_VALUE_TYPE_NUMBER,

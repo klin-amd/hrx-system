@@ -77,6 +77,7 @@ struct loom_serve_text_model_t {
   iree_host_size_t context_capacity;
   // Proposed tokens after each known anchor; zero disables drafting.
   iree_host_size_t draft_depth;
+  iree_host_size_t gemma4_replay_stride;
   // Number of published retained-state handles.
   iree_host_size_t row_count;
   // Owned identity directory; handle addresses never depend on this allocation.

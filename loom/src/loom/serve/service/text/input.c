@@ -47,16 +47,20 @@ iree_status_t loom_serve_text_input_prepare(
     return iree_ok_status();
   }
   const iree_host_size_t retained_count = retained ? prefix.position : 0;
-  const iree_host_size_t prefix_count = retained ? 1 : 0;
+  const bool replay = retained && prefix.completion->replay_offset;
+  const iree_host_size_t prefix_count = retained && !replay ? 1 : 0;
   iree_host_size_t count = 0;
   iree_vm_buffer_t* tokens = NULL;
   loom_serve_text_media_span_t* media_spans = NULL;
   iree_host_size_t media_span_count = 0;
   const iree_host_size_t prompt_offset =
-      retained ? prefix.completion->transcript.size : 0;
+      replay     ? prefix.completion->replay_offset
+      : retained ? prefix.completion->transcript.size
+                 : 0;
   IREE_RETURN_IF_ERROR(loom_serve_text_chat_prepare_input(
       chat, prompt_offset, LOOM_SERVE_TEXT_CHAT_INPUT_RENDERED,
-      retained ? prefix.boundary : LOOM_SERVE_TEXT_CHAT_BOUNDARY_FRESH,
+      retained && !replay ? prefix.boundary
+                          : LOOM_SERVE_TEXT_CHAT_BOUNDARY_FRESH,
       context_capacity - prefix_count, prefix_count, host_allocator, &tokens,
       &count, &media_spans, &media_span_count));
   count += prefix_count;
@@ -90,7 +94,7 @@ iree_status_t loom_serve_text_input_prepare(
         context_capacity, prompt_count, max_tokens,
         (uint64_t)prompt_count + max_tokens - 1);
   }
-  if (retained) {
+  if (retained && !replay) {
     ((int32_t*)iree_vm_buffer_data(tokens))[0] = prefix.token;
   }
   iree_vm_buffer_retain(history);

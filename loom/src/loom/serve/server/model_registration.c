@@ -959,6 +959,7 @@ static iree_status_t loom_serve_text_registration_create(
       .tokenizer_path = text->tokenizer,
       .row_count = text->rows,
       .checkpoint_capacity = text->checkpoint_capacity,
+      .gemma4_replay_stride = text->gemma4_replay_stride,
       .cache = {.target_bytes = text->cache_target_bytes == IREE_HOST_SIZE_MAX
                                     ? loom_serve_text_cache_default_target(
                                           cache_default_limit_bytes)

@@ -247,6 +247,23 @@ iree_host_size_t loom_serve_text_model_checkpoint_suspended_bytes(
   return bytes;
 }
 
+bool loom_serve_text_row_can_replay_gemma4(const loom_serve_text_row_t* row) {
+  const uint64_t stride = row->model->gemma4_replay_stride;
+  return stride && row->state->source_position == stride * row->state->position;
+}
+
+bool loom_serve_text_row_trim_kv(loom_serve_text_row_t* row,
+                                 iree_host_size_t position) {
+  if (!position || position > row->state->position ||
+      !loom_serve_text_row_can_replay_gemma4(row)) {
+    return false;
+  }
+  row->state->position = (uint32_t)position;
+  row->state->source_position =
+      (uint32_t)(position * row->model->gemma4_replay_stride);
+  return true;
+}
+
 int32_t loom_serve_text_row_token(const loom_serve_text_row_t* row) {
   return row->transfer.token;
 }

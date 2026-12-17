@@ -155,6 +155,9 @@ typedef struct loom_serve_text_options_t {
   // Requires pooled execution. Source reserves reader/writer slot headroom;
   // elastic backing commits only used ranges, fixed backing reserves it all.
   iree_host_size_t checkpoint_capacity;
+  // Opt-in for KV-only Gemma 4 text packages. Source units per token
+  // (1 or 2), or zero to keep exact transcript matching without replay.
+  iree_host_size_t gemma4_replay_stride;
   // Service-owned automatic histories, additional to explicit checkpoints.
   // Zero initialization retains the exact checkpoint-only native contract.
   loom_serve_text_cache_options_t cache;
@@ -908,6 +911,13 @@ iree_status_t loom_serve_text_row_decode(loom_serve_text_row_t* row);
 // the currently selected token. Metrics cover isolated prefill/decode calls;
 // a shared epoch's duration belongs to the batch, not to each constituent row.
 int32_t loom_serve_text_row_token(const loom_serve_text_row_t* row);
+
+// Only opt-in, undrafted, KV-only text models can rewind their source.
+bool loom_serve_text_row_can_replay_gemma4(const loom_serve_text_row_t* row);
+
+// Restrict the next Gemma KV reuse to a token-aligned prompt prefix.
+bool loom_serve_text_row_trim_kv(loom_serve_text_row_t* row,
+                                 iree_host_size_t position);
 bool loom_serve_text_row_is_eos(const loom_serve_text_row_t* row);
 // Stable source-visible identity, independent of handle allocation and cohort.
 iree_host_size_t loom_serve_text_row_index(const loom_serve_text_row_t* row);

@@ -12,6 +12,110 @@
 #include "loom/runtime/host/clock.h"
 #include "loom/service/telemetry/record.h"
 
+// Retokenization must reproduce the end of this request, including any
+// header tokens replayed to preserve the prefill group boundary.
+static iree_status_t loom_serve_text_match_suffix(
+    loom_serve_text_session_t* session, iree_host_size_t offset,
+    iree_host_size_t* matched) {
+  *matched = 0;
+  const loom_serve_text_chat_t* chat = &session->request.chat;
+  iree_vm_buffer_t* ids = NULL;
+  iree_host_size_t count = 0, span_count = 0;
+  loom_serve_text_media_span_t* spans = NULL;
+  const iree_host_size_t appended = session->request.input.count;
+  IREE_RETURN_IF_ERROR(loom_serve_text_chat_prepare_input(
+      chat, offset, LOOM_SERVE_TEXT_CHAT_INPUT_RENDERED,
+      LOOM_SERVE_TEXT_CHAT_BOUNDARY_FRESH, appended, 0, session->host_allocator,
+      &ids, &count, &spans, &span_count));
+  iree_allocator_free(session->host_allocator, spans);
+  const int32_t* tokens =
+      iree_vm_buffer_const_data(session->request.input.storage);
+  const bool aligned =
+      count && count <= appended && !span_count && ids &&
+      !memcmp(tokens + session->request.input.origin + appended - count,
+              iree_vm_buffer_const_data(ids), count * sizeof(int32_t));
+  iree_vm_buffer_release(ids);
+  if (aligned) {
+    *matched = count;
+  }
+  return iree_ok_status();
+}
+
+// Gemma 4 generates after an empty thought channel. Historical assistant
+// turns omit it. Keep the full canonical transcript for identity checks but
+// reuse only KV before the marker, replaying the answer on continuation.
+static iree_status_t loom_serve_text_gemma_retain_prefix(
+    loom_serve_text_session_t* session) {
+  loom_serve_text_chat_completion_t* completion = &session->completion;
+  const loom_serve_text_chat_t* chat = &session->request.chat;
+  const iree_string_view_t prompt = iree_string_builder_view(&chat->prompt);
+  const iree_string_view_t marker =
+      iree_make_cstring_view("<|channel>thought\n<channel|>");
+  if (!completion->reusable ||
+      !loom_serve_text_row_can_replay_gemma4(session->row) ||
+      completion->media.count ||
+      // The three header tokens and four empty-channel tokens must be new.
+      session->request.input.count < 7 ||
+      !iree_string_view_ends_with(
+          prompt, iree_make_cstring_view(
+                      "<|turn>model\n<|channel>thought\n<channel|>")) ||
+      !iree_string_view_starts_with(completion->transcript, prompt)) {
+    return iree_ok_status();
+  }
+
+  const iree_host_size_t offset = prompt.size - marker.size;
+  const iree_host_size_t appended = session->request.input.count;
+  iree_host_size_t count = 0;
+  IREE_RETURN_IF_ERROR(loom_serve_text_match_suffix(session, offset, &count));
+  if (count != 4) {
+    return iree_ok_status();
+  }
+
+  // The Q4_K prompt kernel forms groups of four rows before the last
+  // four generation tokens. A partial group can change accumulation
+  // order when the history grows. Replay that group from a verified
+  // token boundary in the assistant header. Keep transcript identity
+  // independent of the shorter cache position.
+  const iree_host_size_t common =
+      session->request.retained_count + appended - count;
+  const iree_host_size_t tail = common % 4;
+  iree_host_size_t replay_offset = offset;
+  if (tail) {
+    static const iree_host_size_t suffix_bytes[] = {
+        0, sizeof("\n") - 1, sizeof("model\n") - 1,
+        sizeof("<|turn>model\n") - 1};
+    replay_offset -= suffix_bytes[tail];
+    const iree_host_size_t expected = count + tail;
+    if (expected > appended || common <= tail) {
+      return iree_ok_status();
+    }
+    IREE_RETURN_IF_ERROR(
+        loom_serve_text_match_suffix(session, replay_offset, &count));
+    if (count != expected) {
+      return iree_ok_status();
+    }
+  }
+
+  const iree_string_view_t prior = completion->transcript;
+  const iree_host_size_t size = prior.size - marker.size;
+  iree_vm_buffer_t* canonical = NULL;
+  IREE_RETURN_IF_ERROR(iree_vm_buffer_clone(
+      IREE_VM_BUFFER_ACCESS_FLAG_READ | IREE_VM_BUFFER_ACCESS_FLAG_WRITE,
+      iree_make_const_byte_span(prior.data, size), 1, session->host_allocator,
+      &canonical));
+  char* data = (char*)iree_vm_buffer_data(canonical);
+  memcpy(data + offset, prior.data + prompt.size, prior.size - prompt.size);
+  if (!loom_serve_text_row_trim_kv(session->row, common - tail)) {
+    iree_vm_buffer_release(canonical);
+    return iree_ok_status();
+  }
+  iree_vm_buffer_release(completion->storage);
+  completion->storage = canonical;
+  completion->transcript = iree_make_string_view(data, size);
+  completion->replay_offset = replay_offset;
+  return iree_ok_status();
+}
+
 // Formats only producer-owned stage and coordinate metadata. Source status
 // text and generated response bytes must never enter the shared telemetry
 // record through this path.
@@ -349,6 +453,9 @@ static iree_status_t loom_serve_text_complete_chat(
     loom_serve_text_completion_failure_capture(&completion_failure,
                                                &session->request.diagnostic);
     return status;
+  }
+  if (!tool_calls->count && !truncated) {
+    IREE_RETURN_IF_ERROR(loom_serve_text_gemma_retain_prefix(session));
   }
   const iree_host_size_t tool_count = tool_calls->count;
   session->request.finish_reason = truncated    ? "length"

@@ -56,6 +56,9 @@ typedef struct loom_serve_text_configuration_t {
   iree_host_size_t prefill_capacity;
   // Explicit pinned endpoint slots, independent of active rows.
   iree_host_size_t checkpoint_capacity;
+  // Opt-in for KV-only Gemma 4 text packages. Source units per token
+  // (1 or 2), or zero to keep exact transcript matching without replay.
+  iree_host_size_t gemma4_replay_stride;
   // Evictable idle endpoints beyond resident rows; zero disables and
   // IREE_HOST_SIZE_MAX requests automatic sizing. A nonzero resolved count
   // requires one additional native endpoint for an admission exchange.
