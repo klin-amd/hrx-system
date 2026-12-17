@@ -7,6 +7,7 @@
 #ifndef LOOM_SERVE_SERVICE_TEXT_EPOCH_H_
 #define LOOM_SERVE_SERVICE_TEXT_EPOCH_H_
 
+#include "loom/serve/service/text/logprobs.h"
 #include "loom/serve/service/text/model.h"
 #include "loom/serve/service/text/packing.h"
 #include "loom/service/text/schedule.h"
@@ -118,6 +119,9 @@ typedef struct loom_serve_text_epoch_t {
   loom_serve_text_span_t* spans;
   // Per-span feedback filled only after successful readiness.
   loom_serve_text_result_t* results;
+  // Per-span distribution behind a single selected token, parallel to
+  // results. A zero count denotes that none was published.
+  loom_serve_text_logprob_t* logprobs;
   // Stable anchors for later isolated submissions.
   int32_t* decode_tokens;
   // Consumed positions before submission, used by accounting.

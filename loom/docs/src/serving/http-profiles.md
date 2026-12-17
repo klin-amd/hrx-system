@@ -431,7 +431,8 @@ template options use the model package's defaults and validation rules.
 | `model`, `messages`, `stream`, output limits, `stream_options.include_usage` | Native routing, input preparation, response framing, and resource limits. |
 | `tools`, `tool_choice`, `parallel_tool_calls`, template and sampling options | Passed to the model program; supported behavior belongs to its package. |
 | `stop`, `presence_penalty`, `frequency_penalty`, `response_format` | Passed to the model program. Native acceptance does not promise stop-string matching, penalties, or constrained output. A policy that does not consume them ignores them. |
-| `n`, `logprobs`, `top_logprobs` | Accepted and passed through. The native chat response currently contains one choice and `logprobs:null`. |
+| `n` | Accepted and passed through. The native chat response contains one choice. |
+| `logprobs`, `top_logprobs` | Validated natively and passed through. See [token log probabilities](#token-log-probabilities). |
 | `user`, `metadata`, `store`, and other unconsumed extensions | Accepted without a native effect; available to model policy. `store` does not create a retrievable completion archive or control session/prefix caching. |
 
 Clients can send familiar defaults such as `n:1`, `stop:null`, `logprobs:false`,
@@ -439,6 +440,37 @@ zero penalties, and `response_format:{"type":"text"}` without a native
 unsupported-field error. Model documentation specifies which non-default
 options affect generation. Model configuration and administration endpoints
 retain their own documented schemas.
+
+### Token log probabilities
+
+A chat request with `logprobs:true` asks for the log probability of every
+generated token. `top_logprobs` is an integer from 0 through 20 selecting how
+many of the most likely alternatives accompany each token; it requires
+`logprobs:true`. A wrong type or a value outside that range rejects the
+request. Null, `false`, and omission all leave reporting off.
+
+The values come from the distribution the model program selected each token
+from, which the package publishes through its optional `logits_epoch` role
+(see [model programs](model-programs.md#known-token-stages)). A package
+without that role accepts the fields and answers `logprobs:null`, as does a
+request that leaves reporting off.
+
+```json
+"logprobs": {"content": [
+  {"token": "Hi", "logprob": -0.12, "bytes": [72, 105],
+   "top_logprobs": [{"token": "Hi", "logprob": -0.12, "bytes": [72, 105]}]}
+]}
+```
+
+Items are in generation order and include every selected token, including a
+terminal EOS, reasoning tokens, and tokens that the response renders as tool
+calls. `token` is that token decoded alone and `bytes` is its UTF-8 encoding.
+Logarithms are natural. A streaming response attaches the items committed
+since the previous event to its next content or reasoning delta and any
+remainder to the final event; the role and `tool_calls` events carry
+`logprobs:null`. A token whose distribution was not published ends reporting
+for the remainder of that response. The legacy completions endpoint always
+answers `logprobs:null`.
 
 ### Tools and output
 

@@ -147,6 +147,96 @@ class ClientTest(unittest.TestCase):
             chunk["choices"][0]["delta"].get("content", "") for chunk in chunks
         )
 
+    def check_logprobs(self, address):
+        # The fixture source reports logit 2 for the selected token, 1 for its
+        # successor in the four-entry vocabulary, and 0 for the other two.
+        vocabulary = "abx#"
+        normalizer = math.log(math.exp(2) + math.exp(1) + 2)
+
+        def check_items(items, text, alternatives):
+            self.assertEqual("".join(item["token"] for item in items), text)
+            for item in items:
+                token = vocabulary.index(item["token"])
+                logits = [0.0] * len(vocabulary)
+                logits[token] = 2.0
+                logits[(token + 1) % len(vocabulary)] = 1.0
+                ranked = sorted(
+                    range(len(vocabulary)), key=lambda other: (-logits[other], other)
+                )[:alternatives]
+                self.assertAlmostEqual(item["logprob"], 2 - normalizer, places=5)
+                self.assertEqual(item["bytes"], list(item["token"].encode()))
+                self.assertEqual(
+                    [other["token"] for other in item["top_logprobs"]],
+                    [vocabulary[other] for other in ranked],
+                )
+                for other, rank in zip(item["top_logprobs"], ranked):
+                    self.assertAlmostEqual(
+                        other["logprob"], logits[rank] - normalizer, places=5
+                    )
+                    self.assertEqual(other["bytes"], list(other["token"].encode()))
+
+        for alternatives in (None, 0, 2, 20):
+            options = {"logprobs": True}
+            if alternatives is not None:
+                options["top_logprobs"] = alternatives
+            expected = min(alternatives or 0, len(vocabulary))
+            result = self.request(address, self.body(**options))
+            (choice,) = result["choices"]
+            self.assertEqual(choice["message"]["content"], "bx")
+            check_items(choice["logprobs"]["content"], "bx", expected)
+            events = self.request(address, self.body(stream=True, **options))
+            choices = [event["choices"][0] for event in events]
+            self.assertEqual(choices[0]["delta"], {"role": "assistant"})
+            self.assertIsNone(choices[0]["logprobs"])
+            items = [
+                item
+                for choice in choices
+                if choice["logprobs"] is not None
+                for item in choice["logprobs"]["content"]
+            ]
+            check_items(items, "bx", expected)
+
+        # The delimiter that ends generation has a distribution like any
+        # other selection, although it contributes no content.
+        result = self.request(
+            address, self.body(max_tokens=16, logprobs=True, top_logprobs=1)
+        )
+        (choice,) = result["choices"]
+        self.assertEqual(choice["message"]["content"], "bxaaaxb")
+        self.assertEqual(choice["finish_reason"], "stop")
+        check_items(choice["logprobs"]["content"], "bxaaaxb#", 1)
+        events = self.request(
+            address,
+            self.body(max_tokens=16, stream=True, logprobs=True, top_logprobs=1),
+        )
+        choices = [event["choices"][0] for event in events]
+        self.assertEqual(choices[-1]["finish_reason"], "stop")
+        items = [
+            item
+            for choice in choices
+            if choice["logprobs"] is not None
+            for item in choice["logprobs"]["content"]
+        ]
+        check_items(items, "bxaaaxb#", 1)
+
+        # Unrequested distributions are never returned.
+        for options in ({}, {"logprobs": False}, {"logprobs": None}):
+            result = self.request(address, self.body(**options))
+            self.assertIsNone(result["choices"][0]["logprobs"])
+            for event in self.request(address, self.body(stream=True, **options)):
+                self.assertIsNone(event["choices"][0]["logprobs"])
+        for options in (
+            {"logprobs": "yes"},
+            {"logprobs": True, "top_logprobs": 21},
+            {"logprobs": True, "top_logprobs": -1},
+            {"logprobs": True, "top_logprobs": 1.5},
+            {"top_logprobs": 1},
+            {"logprobs": False, "top_logprobs": 1},
+        ):
+            with self.subTest(options=options):
+                error = self.request(address, self.body(**options), expected=400)
+                self.assertIn("message", error["error"])
+
     def check_request_diagnostics(self, address):
         def post(body, expected):
             return control(
@@ -299,6 +389,7 @@ class ClientTest(unittest.TestCase):
                         peer.close()
                     self.check_request_diagnostics(address)
                     self.check_prompt_compaction(address)
+                    self.check_logprobs(address)
                     for options in (
                         {},
                         {"stream": False},

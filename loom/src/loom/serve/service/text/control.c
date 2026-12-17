@@ -73,6 +73,7 @@ iree_status_t loom_serve_text_control_initialize(
       (uint64_t)span_capacity * sizeof(uint32_t),
       (uint64_t)span_capacity *
           (1 + LOOM_SERVE_TEXT_VERIFICATION_STOP_CAPACITY) * sizeof(uint32_t),
+      (uint64_t)span_capacity * 2 * sizeof(int64_t),
   };
   iree_status_t status = iree_ok_status();
   for (iree_host_size_t i = 0;
@@ -256,7 +257,19 @@ iree_status_t loom_serve_text_control_initialize(
         {step_arguments, IREE_ARRAYSIZE(step_arguments)},
         {step_results, IREE_ARRAYSIZE(step_results)},
         &control->step};
-    return loom_runtime_program_bind_service(control->program, 1, &step);
+    IREE_RETURN_IF_ERROR(
+        loom_runtime_program_bind_service(control->program, 1, &step));
+    if (!source->logprobs) {
+      return iree_ok_status();
+    }
+    const iree_vm_signature_type_t logits_arguments[] = {buffer, buffer, i32,
+                                                         buffer, buffer};
+    const loom_runtime_program_binding_t logits = {
+        IREE_SVL("logits_epoch"),
+        {logits_arguments, IREE_ARRAYSIZE(logits_arguments)},
+        {&buffer, 1},
+        &control->logits_epoch};
+    return loom_runtime_program_bind_service(control->program, 1, &logits);
   }
   iree_vm_function_t defaults = {0};
   const iree_vm_signature_type_t capture_arguments[] = {buffer, i32, buffer};

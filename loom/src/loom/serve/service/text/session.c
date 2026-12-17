@@ -133,6 +133,7 @@ iree_status_t loom_serve_text_session_initialize(
       .mode = mode,
   };
   iree_string_builder_initialize(host_allocator, &out_session->response);
+  iree_string_builder_initialize(host_allocator, &out_session->logprobs);
   if (mode == LOOM_SERVE_TEXT_MODE_GENERATE) {
     iree_host_size_t decoder_size = 0;
     IREE_RETURN_IF_ERROR(
@@ -162,6 +163,7 @@ void loom_serve_text_session_deinitialize(loom_serve_text_session_t* session) {
   loom_serve_text_session_release_request(session);
   iree_allocator_free(session->host_allocator, session->decoder_storage.data);
   iree_string_builder_deinitialize(&session->response);
+  iree_string_builder_deinitialize(&session->logprobs);
   loom_serve_text_chat_completion_deinitialize(&session->completion);
   memset(session, 0, sizeof(*session));
 }
@@ -188,6 +190,7 @@ static loom_serve_text_response_t loom_serve_text_response_metadata(
       .request_id = session->lifetime.serial,
       .created_unix_seconds = session->request.created_unix_seconds,
       .flags = session->request.chat.flags,
+      .logprobs = iree_string_builder_view(&session->logprobs),
       .usage = {.input_tokens = session->request.retained_count +
                                 session->request.input.count,
                 .cached_tokens = session->request.retained_count,
@@ -221,6 +224,7 @@ iree_status_t loom_serve_text_session_begin(loom_serve_text_session_t* session,
                                             iree_string_view_t model_name) {
   session->request.created_unix_seconds = loom_runtime_clock_now_unix_seconds();
   iree_string_builder_reset(&session->response);
+  iree_string_builder_reset(&session->logprobs);
   loom_serve_text_chat_completion_deinitialize(&session->completion);
   if (session->mode == LOOM_SERVE_TEXT_MODE_ENCODE) {
     iree_status_t status = session->request.consumer.vtable->begin_sequence(
@@ -238,6 +242,11 @@ iree_status_t loom_serve_text_session_begin(loom_serve_text_session_t* session,
           : IREE_TOKENIZER_DECODE_FLAG_SKIP_SPECIAL_TOKENS;
   IREE_RETURN_IF_ERROR(iree_tokenizer_decode_state_initialize(
       tokenizer, decode_flags, session->decoder_storage, &session->decoder));
+  session->request.logprobs.tokenizer = tokenizer;
+  session->request.logprobs.available =
+      session->request.protocol != LOOM_SERVE_TEXT_PROTOCOL_COMPLETION &&
+      iree_any_bit_set(session->request.chat.flags,
+                       LOOM_SERVE_TEXT_REQUEST_FLAG_LOGPROBS);
   const loom_serve_text_response_t response =
       loom_serve_text_response_metadata(session, model_name);
   iree_status_t status = session->request.consumer.vtable->begin(
@@ -258,9 +267,11 @@ void loom_serve_text_session_fail_delivery(loom_serve_text_session_t* session,
   session->request.phase = LOOM_SERVE_TEXT_REQUEST_FINISHING;
 }
 
+// Publishes the output deltas the decoded response makes available. The first
+// accepted delta carries every staged log probability item; later publications
+// of the same response start from none.
 static iree_status_t loom_serve_text_emit_output(
-    loom_serve_text_session_t* session,
-    const loom_serve_text_response_t* response,
+    loom_serve_text_session_t* session, loom_serve_text_response_t* response,
     loom_serve_text_chat_output_phase_t phase, iree_string_builder_t* scratch,
     iree_allocator_t scratch_allocator) {
   iree_status_t status = iree_ok_status();
@@ -274,6 +285,8 @@ static iree_status_t loom_serve_text_emit_output(
           session->request.consumer.self, response, &output, scratch);
       if (iree_status_is_ok(status)) {
         session->request.publication.pending = true;
+        iree_string_builder_reset(&session->logprobs);
+        response->logprobs = iree_string_view_empty();
       }
     }
   } while (iree_status_is_ok(status) && output.advanced);
@@ -315,9 +328,8 @@ static iree_status_t loom_serve_text_finalize_decoder(
 }
 
 static iree_status_t loom_serve_text_complete_chat(
-    loom_serve_text_session_t* session,
-    const loom_serve_text_response_t* response, iree_string_builder_t* scratch,
-    loom_serve_text_tool_calls_t* tool_calls,
+    loom_serve_text_session_t* session, loom_serve_text_response_t* response,
+    iree_string_builder_t* scratch, loom_serve_text_tool_calls_t* tool_calls,
     loom_serve_text_chat_scratch_t* completion_scratch,
     iree_allocator_t scratch_allocator) {
   IREE_RETURN_IF_ERROR(
@@ -476,10 +488,32 @@ static iree_status_t loom_serve_text_decode_completion_tokens(
   return loom_serve_text_stage_completion_output(session, &response, scratch);
 }
 
+// Stages the log probability item of one committed token. A token without a
+// published distribution ends reporting for the rest of the response: items
+// are positional, so a list with a gap would describe the wrong tokens.
+static iree_status_t loom_serve_text_stage_logprob(
+    loom_serve_text_session_t* session, int32_t token,
+    const loom_serve_text_logprob_t* logprob) {
+  if (!logprob || !logprob->count) {
+    session->request.logprobs.available = false;
+    iree_string_builder_reset(&session->logprobs);
+    return iree_ok_status();
+  }
+  if (iree_string_builder_size(&session->logprobs)) {
+    IREE_RETURN_IF_ERROR(
+        iree_string_builder_append_cstring(&session->logprobs, ","));
+  }
+  return loom_serve_text_logprob_encode(
+      session->request.logprobs.tokenizer, token, logprob,
+      session->request.chat.top_logprobs, session->host_allocator,
+      &session->logprobs);
+}
+
 static iree_status_t loom_serve_text_decode_chat_tokens(
     loom_serve_text_session_t* session, iree_string_view_t model_name,
     iree_host_size_t count, const int32_t* tokens,
-    iree_string_builder_t* scratch, loom_serve_text_tool_calls_t* tool_calls,
+    const loom_serve_text_logprob_t* logprob, iree_string_builder_t* scratch,
+    loom_serve_text_tool_calls_t* tool_calls,
     loom_serve_text_chat_scratch_t* completion_scratch,
     iree_allocator_t scratch_allocator) {
   iree_status_t status = iree_ok_status();
@@ -487,9 +521,13 @@ static iree_status_t loom_serve_text_decode_chat_tokens(
     ++session->request.output_count;
     status =
         loom_serve_text_decode_token(session, tokens[i], &session->response);
+    if (iree_status_is_ok(status) && session->request.logprobs.available) {
+      status = loom_serve_text_stage_logprob(session, tokens[i],
+                                             count == 1 ? logprob : NULL);
+    }
   }
   if (iree_status_is_ok(status)) {
-    const loom_serve_text_response_t response =
+    loom_serve_text_response_t response =
         loom_serve_text_response_metadata(session, model_name);
     const bool complete =
         loom_serve_text_row_is_eos(session->row) ||
@@ -511,7 +549,8 @@ static iree_status_t loom_serve_text_decode_chat_tokens(
 static iree_status_t loom_serve_text_session_decode_tokens(
     loom_serve_text_session_t* session, iree_string_view_t model_name,
     iree_host_size_t count, const int32_t* tokens,
-    iree_string_builder_t* scratch, loom_serve_text_tool_calls_t* tool_calls,
+    const loom_serve_text_logprob_t* logprob, iree_string_builder_t* scratch,
+    loom_serve_text_tool_calls_t* tool_calls,
     loom_serve_text_chat_scratch_t* completion_scratch,
     iree_allocator_t scratch_allocator) {
   if (!session->request.output_count) {
@@ -521,18 +560,19 @@ static iree_status_t loom_serve_text_session_decode_tokens(
              ? loom_serve_text_decode_completion_tokens(
                    session, model_name, count, tokens, scratch, tool_calls)
              : loom_serve_text_decode_chat_tokens(
-                   session, model_name, count, tokens, scratch, tool_calls,
-                   completion_scratch, scratch_allocator);
+                   session, model_name, count, tokens, logprob, scratch,
+                   tool_calls, completion_scratch, scratch_allocator);
 }
 
 void loom_serve_text_session_append_tokens(
     loom_serve_text_session_t* session, iree_string_view_t model_name,
     iree_host_size_t count, const int32_t* tokens,
-    iree_string_builder_t* scratch, loom_serve_text_tool_calls_t* tool_calls,
+    const loom_serve_text_logprob_t* logprob, iree_string_builder_t* scratch,
+    loom_serve_text_tool_calls_t* tool_calls,
     loom_serve_text_chat_scratch_t* completion_scratch,
     iree_allocator_t scratch_allocator) {
   iree_status_t status = loom_serve_text_session_decode_tokens(
-      session, model_name, count, tokens, scratch, tool_calls,
+      session, model_name, count, tokens, logprob, scratch, tool_calls,
       completion_scratch, scratch_allocator);
   if (!iree_status_is_ok(status)) {
     // Device work completed, but translation cannot establish client history.

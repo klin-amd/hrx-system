@@ -1435,7 +1435,10 @@ static iree_status_t loom_serve_text_chat_request_render(
       {"stream_options",
        LOOM_SERVE_TEXT_CHAT_OBJECT | LOOM_SERVE_TEXT_CHAT_NULL},
       {"media_io_kwargs",
-       LOOM_SERVE_TEXT_CHAT_OBJECT | LOOM_SERVE_TEXT_CHAT_NULL}};
+       LOOM_SERVE_TEXT_CHAT_OBJECT | LOOM_SERVE_TEXT_CHAT_NULL},
+      {"logprobs", LOOM_SERVE_TEXT_CHAT_BOOL | LOOM_SERVE_TEXT_CHAT_NULL},
+      {"top_logprobs",
+       LOOM_SERVE_TEXT_CHAT_NUMBER | LOOM_SERVE_TEXT_CHAT_NULL}};
   // Only native transport and resource controls are decoded here. Source
   // receives the complete request and owns its model-specific options.
   IREE_RETURN_IF_ERROR(loom_serve_text_chat_request_fields(
@@ -1488,6 +1491,27 @@ static iree_status_t loom_serve_text_chat_request_render(
     if (options[0].value.data && options[0].type == IREE_JSON_VALUE_TYPE_TRUE) {
       history->chat->flags |= LOOM_SERVE_TEXT_REQUEST_FLAG_INCLUDE_USAGE;
     }
+  }
+  if (fields[8].value.data && fields[8].type == IREE_JSON_VALUE_TYPE_TRUE) {
+    history->chat->flags |= LOOM_SERVE_TEXT_REQUEST_FLAG_LOGPROBS;
+  }
+  if (fields[9].value.data) {
+    uint64_t top_logprobs = 0;
+    IREE_RETURN_IF_ERROR(
+        iree_json_parse_uint64(fields[9].value, &top_logprobs));
+    if (top_logprobs > LOOM_SERVE_TEXT_TOP_LOGPROBS_CAPACITY) {
+      return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                              "chat field 'top_logprobs' must be in [0, %d]",
+                              LOOM_SERVE_TEXT_TOP_LOGPROBS_CAPACITY);
+    }
+    if (top_logprobs &&
+        !iree_any_bit_set(history->chat->flags,
+                          LOOM_SERVE_TEXT_REQUEST_FLAG_LOGPROBS)) {
+      return iree_make_status(
+          IREE_STATUS_INVALID_ARGUMENT,
+          "chat field 'top_logprobs' requires 'logprobs' to be true");
+    }
+    history->chat->top_logprobs = (uint32_t)top_logprobs;
   }
   history->chat->tool_schemas =
       fields[3].value.data ? fields[3].value : IREE_SV("[]");
@@ -2005,6 +2029,22 @@ iree_status_t loom_serve_text_chat_complete(
   return status;
 }
 
+// Appends the choice logprobs member. Publications without reported items,
+// including every publication of a request that did not ask, carry null.
+static iree_status_t loom_serve_text_chat_logprobs(
+    const loom_serve_text_response_t* response, iree_string_builder_t* output) {
+  if (!iree_any_bit_set(response->flags,
+                        LOOM_SERVE_TEXT_REQUEST_FLAG_LOGPROBS) ||
+      !response->logprobs.size) {
+    return iree_string_builder_append_cstring(output, ",\"logprobs\":null");
+  }
+  IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(
+      output, ",\"logprobs\":{\"content\":["));
+  IREE_RETURN_IF_ERROR(
+      iree_string_builder_append_string(output, response->logprobs));
+  return iree_string_builder_append_cstring(output, "]}");
+}
+
 iree_status_t loom_serve_text_chat_event(
     const loom_serve_text_response_t* response, iree_string_view_t delta,
     iree_string_view_t finish_reason, iree_string_builder_t* output) {
@@ -2021,8 +2061,8 @@ iree_status_t loom_serve_text_chat_event(
   } else {
     IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(output, "null"));
   }
-  IREE_RETURN_IF_ERROR(
-      iree_string_builder_append_cstring(output, ",\"logprobs\":null}]"));
+  IREE_RETURN_IF_ERROR(loom_serve_text_chat_logprobs(response, output));
+  IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(output, "}]"));
   if (iree_any_bit_set(response->flags,
                        LOOM_SERVE_TEXT_REQUEST_FLAG_INCLUDE_USAGE)) {
     IREE_RETURN_IF_ERROR(
@@ -2075,8 +2115,9 @@ iree_status_t loom_serve_text_chat_response(
   IREE_RETURN_IF_ERROR(
       iree_string_builder_append_cstring(output, "},\"finish_reason\":"));
   IREE_RETURN_IF_ERROR(loom_serve_text_chat_quote(output, finish_reason));
-  IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(
-      output, ",\"logprobs\":null}],\"usage\":"));
+  IREE_RETURN_IF_ERROR(loom_serve_text_chat_logprobs(response, output));
+  IREE_RETURN_IF_ERROR(
+      iree_string_builder_append_cstring(output, "}],\"usage\":"));
   IREE_RETURN_IF_ERROR(loom_serve_text_response_usage(response, output));
   IREE_RETURN_IF_ERROR(
       iree_string_builder_append_cstring(output, ",\"timings\":"));

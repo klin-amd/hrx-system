@@ -63,6 +63,9 @@ typedef struct loom_serve_text_source_t {
   // Sampling of video containers declared by the package contract. A zero
   // frame_rate means the model takes client-selected frames only.
   loom_serve_text_video_sampling_t video_sampling;
+  // Whether the package contract includes the logits_epoch role reporting the
+  // distribution behind each selected token.
+  bool logprobs;
   // Effective prefill capacity selected by source preparation.
   iree_host_size_t prefill_capacity;
   // Leading direct-row stages sharing one immutable parameter placement.

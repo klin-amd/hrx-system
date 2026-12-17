@@ -211,9 +211,12 @@ static iree_status_t loom_serve_text_http_complete(
       IREE_RETURN_IF_ERROR(
           loom_serve_text_tool_calls_write_json(calls, true, scratch));
       IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(scratch, "}"));
+      // Remaining log probability items ride on the finish event alone.
+      loom_serve_text_response_t calls_response = *response;
+      calls_response.logprobs = iree_string_view_empty();
       IREE_RETURN_IF_ERROR(loom_serve_text_chat_event(
-          response, iree_string_builder_view(scratch), iree_string_view_empty(),
-          &consumer->packet));
+          &calls_response, iree_string_builder_view(scratch),
+          iree_string_view_empty(), &consumer->packet));
     }
     IREE_RETURN_IF_ERROR(loom_serve_text_chat_event(
         response, IREE_SV("{}"), finish_reason, &consumer->packet));

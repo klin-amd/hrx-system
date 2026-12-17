@@ -716,6 +716,34 @@ frames and hands each to the source policy with its clip timestamp, exactly as
 it hands over the frames of a JPEG sequence. Without `llm.video_sample_fps` the
 package accepts JPEG sequences only.
 
+A generative package can report the distribution behind each selected token by
+setting `"llm.logprobs": true` in its selected variant configuration and
+exporting `text_logits_epoch` and `text_logits_epoch_v2`. The role is
+`logits_epoch(control_state, plan, count, outputs, records)` and returns one
+buffer of logits rows. The runtime invokes it after a successful
+`publish_epoch` of an ordinary epoch, passing that epoch's plan, its first-plan
+span count, and the completed host feedback. A verification epoch does not
+invoke it. A package without the declaration keeps its existing roles, and its
+chats report `logprobs:null`. A direct source served without a model card uses
+the current role set, which includes `logits_epoch`.
+
+`records` is a writable host buffer of two little-endian i64 fields for each
+first-plan span: the byte offset of that span's row in the returned buffer and
+its element count. A row holds one little-endian f32 logit per token ID, taken
+from the distribution that selected the span's output token. The runtime clears
+the records before the call, so a source writes only the spans it has a row
+for; a zero count reports none. The returned buffer can be the feedback buffer
+itself when the rows already reside there. A null buffer or a record outside
+the returned buffer fails the epoch before the runtime commits row progress.
+
+The runtime converts a row to natural-log probabilities over its finite entries
+and keeps the 20 most likely tokens, ordering equal probabilities by token ID.
+It uses a row only when its span selected exactly one token. A response token
+without a row ends reporting for the remainder of that response, since the
+reported items are positional. Requests choose reporting with the chat
+`logprobs` and `top_logprobs` fields; the source decides which spans are worth
+a row, for example from its own request options.
+
 `encode_epoch` writes metadata and input packets, then returns
 `(output_count, transfer_plan, byte_offset, byte_length)`. The plan view contains
 little-endian u64 records

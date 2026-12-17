@@ -481,6 +481,26 @@ static iree_status_t loom_serve_text_source_resolve_video_sampling(
   return iree_ok_status();
 }
 
+// Versioned packages opt into the additive logits_epoch role explicitly.
+// Unversioned direct sources use the current development contract, which
+// includes it. Missing package capability data denotes a package without the
+// role; its chats report no token log probabilities.
+static iree_status_t loom_serve_text_source_resolve_logprobs(
+    const loom_serve_text_options_t* options,
+    loom_serve_text_source_t* source) {
+  if (source->mode != LOOM_SERVE_TEXT_MODE_GENERATE) {
+    return iree_ok_status();
+  }
+  if (!options->sources.card) {
+    source->logprobs = true;
+    return iree_ok_status();
+  }
+  const loom_model_selection_t* selection =
+      loom_model_card_selection(options->sources.card);
+  return iree_json_try_lookup_bool(selection->config, IREE_SV("llm.logprobs"),
+                                   false, &source->logprobs);
+}
+
 iree_status_t loom_serve_text_source_initialize(
     loom_runtime_jit_t* jit, const loom_serve_text_options_t* options,
     iree_allocator_t host_allocator, loom_serve_text_source_t* out_source,
@@ -494,6 +514,8 @@ iree_status_t loom_serve_text_source_initialize(
       loom_serve_text_source_resolve_verification_stops(options, out_source));
   IREE_RETURN_IF_ERROR(
       loom_serve_text_source_resolve_video_sampling(options, out_source));
+  IREE_RETURN_IF_ERROR(
+      loom_serve_text_source_resolve_logprobs(options, out_source));
   IREE_RETURN_IF_ERROR(
       iree_vm_environment_allocate(host_allocator, &out_source->environment));
   IREE_RETURN_IF_ERROR(
@@ -587,7 +609,11 @@ iree_status_t loom_serve_text_source_compile_control(
                                                  IREE_SVL("parse_tools"),
                                                  IREE_SVL("request_defaults"),
                                                  IREE_SVL("request_options"),
-                                                 IREE_SVL("bind_request")};
+                                                 IREE_SVL("bind_request"),
+                                                 IREE_SVL("logits_epoch")};
+  // The optional logits role is last so that its absence shortens the list.
+  const iree_host_size_t generation_root_count =
+      IREE_ARRAYSIZE(generation_roots) - (source->logprobs ? 0 : 1);
   const iree_string_view_t encoding_roots[] = {
       IREE_SVL("epoch"),          IREE_SVL("encode_epoch"),
       IREE_SVL("publish_epoch"),  IREE_SVL("encode_state"),
@@ -597,8 +623,7 @@ iree_status_t loom_serve_text_source_compile_control(
   const bool encodes = options->mode == LOOM_SERVE_TEXT_MODE_ENCODE;
   return loom_runtime_program_compile_service_cached(
       jit, source->environment, &options->sources, options->sources.control,
-      encodes ? IREE_ARRAYSIZE(encoding_roots)
-              : IREE_ARRAYSIZE(generation_roots),
+      encodes ? IREE_ARRAYSIZE(encoding_roots) : generation_root_count,
       encodes ? encoding_roots : generation_roots, (iree_string_view_list_t){0},
       source->host_allocator, &source->module);
 }

@@ -163,6 +163,8 @@ typedef struct loom_serve_text_chat_t {
   iree_host_size_t max_tokens;
   // Validated request options.
   loom_serve_text_request_flags_t flags;
+  // Alternatives reported with each token log probability.
+  uint32_t top_logprobs;
   // Declared tools borrowing the request body, independent of this turn's
   // choice.
   iree_string_view_t tool_schemas;
