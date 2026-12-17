@@ -36,6 +36,17 @@ loom_py_library(
 )
 
 loom_py_binary(
+    name = "gemma4_checkpoint",
+    testonly = True,
+    srcs = ["gemma4_checkpoint.py"],
+    main = "gemma4_checkpoint.py",
+    deps = [
+        ":chat",
+        ":http",
+    ],
+)
+
+loom_py_binary(
     name = "replay",
     testonly = True,
     srcs = ["replay.py"],

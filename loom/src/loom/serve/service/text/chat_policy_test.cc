@@ -650,6 +650,61 @@ TEST_F(SourceChatPolicyTest,
   loom_serve_text_chat_scratch_deinitialize(&completion_scratch);
 }
 
+TEST_F(SourceChatPolicyTest, ReplayChecksFullHistoryButEncodesFromKvFrontier) {
+  const auto* policy = loom_serve_test_text_policy_chat(policy_owner_);
+  // The fixture tokenizes a, b, x and # as 0, 1, 2 and 3. Only "a" is
+  // retained in KV, but the checkpoint still authenticates the entire "ab".
+  loom_serve_text_chat_completion_t completion = {};
+  IREE_ASSERT_OK(iree_vm_buffer_clone(IREE_VM_BUFFER_ACCESS_FLAG_READ,
+                                      iree_make_const_byte_span("ab", 2), 1,
+                                      host_allocator_, &completion.storage));
+  completion.transcript = iree_make_string_view(
+      static_cast<const char*>(iree_vm_buffer_const_data(completion.storage)),
+      2);
+  completion.reusable = true;
+  completion.replay_offset = 1;
+  const loom_serve_text_input_prefix_t prefix = {
+      .completion = &completion,
+      .position = 1,
+      .token = 2,  // Stale selected token must not be injected before replay.
+      .boundary = LOOM_SERVE_TEXT_CHAT_BOUNDARY_OPEN,
+  };
+  for (const char* answer : {"b", "x"}) {
+    const std::string body =
+        Request(Message("user", "a") + "," + Message("assistant", answer) +
+                    "," + Message("user", "x"),
+                4);
+    loom_serve_text_chat_t chat = {};
+    IREE_ASSERT_OK(loom_serve_text_chat_initialize(
+        policy, policy->name, iree_make_cstring_view(body.c_str()), 1, 4,
+        host_allocator_, &chat));
+    loom_serve_text_input_t replay = {};
+    if (answer[0] == 'b') {
+      loom_serve_text_input_t fresh = {};
+      IREE_ASSERT_OK(loom_serve_text_input_prepare(&chat, {}, false, 32, &fresh,
+                                                   host_allocator_));
+      IREE_ASSERT_OK(loom_serve_text_input_prepare(&chat, prefix, true, 32,
+                                                   &replay, host_allocator_));
+      EXPECT_EQ(replay.retained_count, 1u);
+      EXPECT_EQ(fresh.count, 4u);
+      EXPECT_EQ(
+          std::vector<int32_t>(replay.tokens, replay.tokens + replay.count),
+          (std::vector<int32_t>{1, 3, 2}));
+      EXPECT_EQ(replay.retained_count + replay.count, fresh.count);
+      loom_serve_text_input_deinitialize(&fresh, host_allocator_);
+    } else {
+      IREE_EXPECT_STATUS_IS(
+          IREE_STATUS_INVALID_ARGUMENT,
+          loom_serve_text_input_prepare(&chat, prefix, true, 32, &replay,
+                                        host_allocator_));
+      EXPECT_EQ(replay.token_storage, nullptr);
+    }
+    loom_serve_text_input_deinitialize(&replay, host_allocator_);
+    loom_serve_text_chat_deinitialize(&chat);
+  }
+  loom_serve_text_chat_completion_deinitialize(&completion);
+}
+
 TEST_F(SourceChatPolicyTest, OrderedImagesReachSourceDefinedInputSpans) {
   const auto* policy = loom_serve_test_text_policy_chat(policy_owner_);
   const std::string body = Request(
@@ -926,11 +981,12 @@ TEST_F(SourceChatPolicyTest, Mp4ClipIsSampledAtTheDeclaredRate) {
   policy.video = {
       .frame_rate = 2.0, .minimum_frames = 4, .maximum_frames = 768};
   // Options that only describe the clip do not change what is sampled.
-  for (const auto& body :
-       {Request(ClipMessage(kMp4), 4),
-        VideoRequest(
-            ClipMessage(kMp4),
-            R"({"num_frames":-1,"total_num_frames":16,"duration":2.6667,"do_sample_frames":false})")}) {
+  for (
+      const auto& body :
+      {Request(ClipMessage(kMp4), 4),
+       VideoRequest(
+           ClipMessage(kMp4),
+           R"({"num_frames":-1,"total_num_frames":16,"duration":2.6667,"do_sample_frames":false})")}) {
     SCOPED_TRACE(body);
     loom_serve_text_chat_t chat = {};
     IREE_ASSERT_OK(loom_serve_text_chat_initialize(
@@ -1043,8 +1099,8 @@ TEST_F(SourceChatPolicyTest, RejectsMp4ClipsOutsideTheSamplingContract) {
           // Without declared sampling the model takes selected frames only.
           {unsampled, Request(ClipMessage(kMp4), 4)},
           // Frame indices name frames the client selected.
-          {&sampled, VideoRequest(ClipMessage(kMp4),
-                                  R"({"frames_indices":[0,1]})")},
+          {&sampled,
+           VideoRequest(ClipMessage(kMp4), R"({"frames_indices":[0,1]})")},
           // A clip is one payload.
           {&sampled, Request(ClipMessage(std::string(kMp4) + "," + kMp4), 4)},
       };
